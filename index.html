@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- L'application ne peut contacter aucun autre site : les données restent sur l'appareil. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f5f7fc">
+  <title>My-My</title>
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-title" content="My-My">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <nav id="menu" aria-label="Menu principal"></nav>
+  <main id="ecran"><p class="discret">Ouverture…</p></main>
+  <div id="message" role="status" aria-live="polite"></div>
+  <noscript>Cette application a besoin de JavaScript.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
