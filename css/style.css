@@ -119,6 +119,18 @@ body.cache > #verrou { visibility: visible; }
 .legendes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; color: var(--doux); }
 .legendes li { display: flex; align-items: center; gap: 6px; }
 
+/* Échéances */
+.marques { display: flex; align-items: center; gap: 3px; min-height: 9px; } .marques .aucun:not(:only-child) { display: none; }
+.jour.aujourdhui .marques { text-decoration: none; }
+.losange { display: inline-block; flex: none; width: 8px; height: 8px; rotate: 45deg; border-radius: 1px; background: var(--bleu); }
+.echeance { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 0; }
+.echeance a { flex: 1; min-width: 0; display: flex; align-items: center; text-decoration: none; min-height: 44px; }
+.echeance strong { white-space: nowrap; }
+.colonnes > *, .liste > * { min-width: 0; }
+.colonnes .carte { overflow-wrap: anywhere; }
+.ecran-fixes .colonnes .actions { flex-wrap: wrap; }
+.ecran-fixes .colonnes .actions .bouton { padding-inline: 10px; overflow-wrap: normal; }
+
 /* Bilan */
 .repartition { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .anneau { position: relative; width: 150px; flex: none; margin: 0 auto; }

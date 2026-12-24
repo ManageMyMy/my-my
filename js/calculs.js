@@ -155,6 +155,62 @@ export function joursSansDepense(bilan, operations, aujourdhui, debut) {
   return Number(a.slice(8)) - Number(de.slice(8)) + 1 - jours.size;
 }
 
+/* ---------- Dépenses fixes et échéances ---------- */
+// Une dépense fixe : { id, nom, montant, categorieId, rythme, debut, fin, auto, ignorees }.
+export const MOIS_DU_RYTHME = { mois: 1, trimestre: 3, annee: 12 };
+
+// Toutes les dates prévues, dans l'ordre. Le 31 devient le dernier jour des mois plus courts.
+export function* datesPrevues({ debut, fin, rythme }) {
+  for (let n = 0; ; n += 1) {
+    let d = debut;
+    if (rythme === 'une') { if (n > 0) return; }
+    else if (rythme === 'semaine') d = jourPlus(debut, 7 * n);
+    else {
+      const m = moisPlus(moisDe(debut), n * MOIS_DU_RYTHME[rythme]);
+      d = `${m}-${deux(Math.min(Number(debut.slice(8)), joursDansMois(m)))}`;
+    }
+    if (fin && d > fin) return;
+    yield d;
+  }
+}
+
+const dejaTraitees = (operations) => new Set(operations.filter((o) => o.fixeId).map((o) => `${o.fixeId}|${o.echeance}`));
+const estTraitee = (f, date, traitees) => traitees.has(`${f.id}|${date}`) || (f.ignorees || []).includes(date);
+
+// Échéances ni payées ni ignorées entre deux dates incluses. de = '' : depuis le début, retards compris.
+export function echeances(de, a, { fixes = [], operations }) {
+  const traitees = dejaTraitees(operations);
+  const liste = [];
+  for (const fixe of fixes) {
+    for (const date of datesPrevues(fixe)) {
+      if (date > a) break;
+      if (date >= de && !estTraitee(fixe, date, traitees)) liste.push({ fixe, date });
+    }
+  }
+  return liste.sort((x, y) => x.date.localeCompare(y.date) || x.fixe.nom.localeCompare(y.fixe.nom));
+}
+
+// null quand tout est payé et qu'il n'y a plus de date.
+export function prochaineEcheance(fixe, operations) {
+  const traitees = dejaTraitees(operations);
+  for (const date of datesPrevues(fixe)) if (!estTraitee(fixe, date, traitees)) return date;
+  return null;
+}
+
+// Ce qui reste à payer ce mois-ci (retards compris) et ce que devient le budget une fois tout payé.
+export function resteAPayer(aujourdhui, donnees) {
+  const mois = moisDe(aujourdhui);
+  const liste = echeances('', `${mois}-${deux(joursDansMois(mois))}`, donnees);
+  const futures = liste.map(({ fixe }) => ({ sens: 'depense', montant: fixe.montant, categorieId: fixe.categorieId, mois, date: aujourdhui }));
+  const bilan = bilanMois(mois, { ...donnees, operations: [...donnees.operations, ...futures] });
+  return { liste, total: liste.reduce((t, e) => t + e.fixe.montant, 0), disponible: bilan.disponible, conseille: conseilleParJour(bilan, aujourdhui) };
+}
+
+// Coût moyen par mois ; une échéance unique n'est pas comptée.
+export function coutMensuel(fixes) {
+  return Math.round(fixes.reduce((t, f) => t + (f.rythme === 'une' ? 0 : f.rythme === 'semaine' ? f.montant * 52 / 12 : f.montant / MOIS_DU_RYTHME[f.rythme]), 0));
+}
+
 /* ---------- Report du reste ---------- */
 // Partage le reste entre les catégories qui en ont encore, en tenant compte des dépassements.
 export function partsReport(bilan, vers, montant, valides) {
@@ -201,6 +257,10 @@ export function listeAlertes(aujourdhui, donnees) {
   const report = reportAFaire(mois, donnees);
   if (report) alertes.push({ type: 'report', niveau: 'bleu', ...report });
   if (bilan.nbAClasser) alertes.push({ type: 'classer', niveau: 'orange', nombre: bilan.nbAClasser, montant: bilan.aClasser });
+  // Seules les échéances à confirmer demandent une action : 3 jours avant, puis tant qu'elles ne sont pas payées.
+  for (const e of echeances('', jourPlus(aujourdhui, 3), donnees)) {
+    if (!e.fixe.auto) alertes.push({ type: 'echeance', niveau: e.date <= aujourdhui ? 'orange' : 'bleu', echeance: e });
+  }
   if (bilan.actif) {
     for (const l of bilan.lignes) {
       if (l.categorie.sens === 'objectif' && l.reste > 0 && (l.dime || jours <= 7)) alertes.push({ type: 'objectif', niveau: 'bleu', ligne: l, jours });

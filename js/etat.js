@@ -1,10 +1,10 @@
 // Données en mémoire et actions qui les modifient.
 import { toutLire, ecrire, demanderPersistance } from './stockage.js';
 import { CATEGORIES, CATEGORIE_DETTES, REPARTITION, DEVISES } from './defauts.js';
-import { isoLocal, moisDe, repartitionDu, totalParts, partsReport } from './calculs.js';
+import { isoLocal, moisDe, repartitionDu, totalParts, partsReport, echeances } from './calculs.js';
 import { normaliser } from './proposition.js';
 
-export const etat = { reglages: null, categories: [], operations: [], repartitions: [], mouvements: [], reports: [], memoire: null };
+export const etat = { reglages: null, categories: [], operations: [], repartitions: [], mouvements: [], reports: [], fixes: [], memoire: null };
 
 export const uuid = () => crypto.randomUUID();
 export const aujourdhui = () => isoLocal();
@@ -16,7 +16,7 @@ function dater(fiche) {
   return { ...fiche, id: fiche.id || uuid(), auteur: fiche.auteur || etat.reglages.profilId, creeLe: fiche.creeLe || maintenant, modifieLe: maintenant };
 }
 
-const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports' };
+const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports', fixe: 'fixes' };
 
 // La mémoire n'est modifiée qu'après une écriture réussie.
 async function sauver(...fiches) {
@@ -34,6 +34,7 @@ async function sauver(...fiches) {
   return datees;
 }
 
+// Renvoie le nombre de dépenses fixes enregistrées toutes seules.
 export async function charger() {
   const fiches = await toutLire();
   etat.reglages = fiches.find((f) => f.type === 'reglages') || null;
@@ -42,10 +43,12 @@ export async function charger() {
     etat.reglages = { type: 'reglages', id: 'reglages', profilId, prenom: null, apparence: 'auto', devise: 'EUR', taux: {}, debut: aujourdhui() };
     await sauver(etat.reglages, { type: 'memoire', id: 'memoire', mots: {} }, { type: 'repartition', ...copie(REPARTITION) },
       ...CATEGORIES.map((c) => ({ type: 'categorie', ...copie(c) })));
-    return;
+    return 0;
   }
   etat.memoire = fiches.find((f) => f.type === 'memoire') || { type: 'memoire', id: 'memoire', mots: {} };
   for (const [type, cle] of Object.entries(RANGEMENT)) etat[cle] = fiches.filter((f) => f.type === type);
+  // Un souci ici ne doit pas empêcher d'ouvrir l'application.
+  return enregistrerDues().catch((e) => { console.error(e); return 0; });
 }
 
 /* ---------- Lecture ---------- */
@@ -77,8 +80,42 @@ export async function enregistrerOperation(op, retenir) {
 }
 
 export async function supprimerOperation(id) {
-  await ecrire([], [id]);
+  const op = etat.operations.find((o) => o.id === id);
+  const f = op?.fixeId && etat.fixes.find((x) => x.id === op.fixeId);
+  // Une dépense fixe automatique supprimée ne doit pas revenir au prochain démarrage.
+  const notee = f?.auto ? dater({ ...f, ignorees: [...f.ignorees, op.echeance] }) : null;
+  await ecrire(notee ? [notee] : [], [id]);
+  if (notee) etat.fixes = etat.fixes.map((x) => (x.id === notee.id ? notee : x));
   etat.operations = etat.operations.filter((o) => o.id !== id);
+}
+
+/* ---------- Dépenses fixes ---------- */
+// L'identifiant dépend de l'échéance : deux onglets ouverts ne peuvent pas l'enregistrer deux fois.
+const operationFixe = (f, echeance, { montant = f.montant, date = echeance } = {}) => {
+  const c = existe(f.categorieId) ? f.categorieId : null;
+  return { type: 'operation', id: `fixe-${f.id}-${echeance}`, sens: 'depense', nature: null, montant, devise: 'EUR', montantDevise: montant, taux: 1,
+    libelle: f.nom, date, mois: moisDe(date), categorieId: c, sousCategorieId: c && f.sousCategorieId && existe(c, f.sousCategorieId) ? f.sousCategorieId : null, fixeId: f.id, echeance };
+};
+
+// Enregistre les dépenses automatiques arrivées à leur date, y compris si l'application est restée fermée.
+export async function enregistrerDues() {
+  const dues = echeances('', aujourdhui(), etat).filter((e) => e.fixe.auto);
+  if (dues.length) await sauver(...dues.map((e) => operationFixe(e.fixe, e.date)));
+  return dues.length;
+}
+
+export const payerEcheance = ({ fixe, date }, reel) => sauver(operationFixe(fixe, date, reel));
+export const ignorerEcheance = ({ fixe, date }) => sauver({ ...fixe, ignorees: [...fixe.ignorees, date] });
+
+export async function enregistrerFixe(f) {
+  await sauver({ type: 'fixe', ignorees: [], ...f });
+  return enregistrerDues();
+}
+
+// Les dépenses déjà enregistrées restent dans l'historique.
+export async function supprimerFixe(id) {
+  await ecrire([], [id]);
+  etat.fixes = etat.fixes.filter((f) => f.id !== id);
 }
 
 /* ---------- Répartition ---------- */

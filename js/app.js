@@ -1,6 +1,6 @@
 // Démarrage, menu et changement d'écran.
-import { etat, charger, changerReglages, aujourdhui } from './etat.js';
-import { h, fenetre, champ } from './ui.js';
+import { etat, charger, changerReglages, enregistrerDues, aujourdhui } from './etat.js';
+import { h, fenetre, champ, dire, essayer } from './ui.js';
 import { lireSecurite, securite as etatSecurite } from './securite.js';
 import { ecouterAutresOnglets } from './stockage.js';
 import { verrouiller, surveiller, estVerrouille } from './verrou.js';
@@ -13,10 +13,11 @@ import alertes from './ecrans/alertes.js';
 import agenda from './ecrans/agenda.js';
 import bilan from './ecrans/bilan.js';
 import securite from './ecrans/securite.js';
+import fixes from './ecrans/fixes.js';
 
-const ECRANS = { accueil, saisie, operations, reglages, categories, alertes, agenda, bilan, securite };
+const ECRANS = { accueil, saisie, operations, reglages, categories, alertes, agenda, bilan, securite, fixes };
 const MENU = [['accueil', 'Accueil'], ['saisie', 'Saisie'], ['agenda', 'Agenda'], ['bilan', 'Bilan'], ['reglages', 'Réglages']];
-const PARENT = { categories: 'reglages', securite: 'reglages', operations: 'accueil', alertes: 'accueil' };
+const PARENT = { categories: 'reglages', securite: 'reglages', fixes: 'agenda', operations: 'accueil', alertes: 'accueil' };
 
 const zone = document.getElementById('ecran');
 const sombre = matchMedia('(prefers-color-scheme: dark)');
@@ -59,9 +60,16 @@ export function rendre({ nouveau = false } = {}) {
 }
 
 // L'application peut rester ouverte la nuit : on change de jour au retour, sauf en pleine saisie.
-function retour() {
-  if (!estVerrouille() && jourAffiche !== aujourdhui() && lireAdresse().nom !== 'saisie') rendre();
+async function retour() {
+  if (estVerrouille() || jourAffiche === aujourdhui() || enSaisie()) return;
+  const n = await essayer(enregistrerDues);
+  rendre();
+  annoncer(n);
 }
+
+// Un écran de saisie en cours n'est jamais redessiné tout seul.
+const enSaisie = () => { const { nom, params } = lireAdresse(); return nom === 'saisie' || (nom === 'fixes' && !!params[0]); };
+const annoncer = (n) => { if (n) dire(n > 1 ? `${n} dépenses fixes enregistrées` : '1 dépense fixe enregistrée'); };
 
 async function bienvenue() {
   const prenom = h('input', { autocomplete: 'given-name', maxlength: 30 });
@@ -97,7 +105,7 @@ installerHorsConnexion().catch((e) => console.warn(e));
 
 try {
   if (await lireSecurite()) await verrouiller();
-  await charger();
+  const dues = await charger();
   window.addEventListener('hashchange', () => { document.querySelectorAll('dialog:not(#verrou)').forEach((d) => d.close()); rendre({ nouveau: true }); });
   sombre.addEventListener('change', appliquerApparence);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) retour(); });
@@ -105,9 +113,10 @@ try {
   ecouterAutresOnglets(async (quoi) => {
     if (quoi === 'securite') { location.reload(); return; }
     await charger();
-    if (lireAdresse().nom !== 'saisie' && !document.querySelector('dialog')) rendre();
+    if (!enSaisie() && !document.querySelector('dialog')) rendre();
   });
   rendre({ nouveau: true });
+  annoncer(dues);
   if (etat.reglages.prenom === null) await bienvenue();
 } catch (e) {
   console.error(e);

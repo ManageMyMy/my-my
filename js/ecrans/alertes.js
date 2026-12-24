@@ -3,6 +3,7 @@ import { listeAlertes, simuler, moisDe } from '../calculs.js';
 import { proposerCategorie } from '../proposition.js';
 import { versetPour } from '../conseils.js';
 import { h, argent, champ, point, dateLongue, lireMontant } from '../ui.js';
+import { fenetrePayer } from './fixes.js';
 import { fenetreDeplacer, peutCouvrir, carteReport, historique } from './deplacer.js';
 
 const pourJours = (n) => (n <= 0 ? 'jusqu’à ce soir' : `pour ${n} jour${n > 1 ? 's' : ''}`);
@@ -21,6 +22,7 @@ function carteAlerte(a, bilan, rendre) {
   if (a.type === 'limite') { titre = `${nom} : limite atteinte`; texte = 'Tout le montant prévu est utilisé.'; }
   if (a.type === 'attention') { titre = `${nom} à ${l.pourcent} %`; texte = `Il reste ${argent(l.reste)} ${pourJours(a.jours)}.`; }
   if (a.type === 'classer') { titre = `${a.nombre} opération${a.nombre > 1 ? 's' : ''} à classer`; texte = `${argent(a.montant)} sans catégorie.`; action = h('a', { classe: 'bouton leger', href: '#/operations/a-classer' }, 'Classer'); }
+  if (a.type === 'echeance') { const { fixe, date } = a.echeance; titre = `${fixe.nom} : ${argent(fixe.montant)} à payer`; texte = `Échéance du ${dateLongue(date)}${date < aujourdhui() ? ', en retard' : ''}.`; action = h('button', { type: 'button', classe: 'bouton leger', onclick: () => fenetrePayer(a.echeance, rendre) }, 'C’est payé'); }
   if (a.type === 'objectif') { titre = l.dime ? `Dîme : ${argent(l.reste)} à verser` : `${nom} : encore ${argent(l.reste)}`; texte = l.dime ? `${argent(l.depense)} versés sur ${argent(l.prevu)}.` : 'À mettre de côté d’ici la fin du mois pour atteindre ton objectif.'; }
   if (a.type === 'sauvegarde') { titre = 'Pense à ta sauvegarde'; texte = a.derniere ? `La dernière date du ${dateLongue(a.derniere)}.` : 'Tu n’as pas encore de sauvegarde. Si tu perds ton téléphone, tes données seraient perdues.'; action = h('a', { classe: 'bouton leger', href: '#/securite' }, 'Sauvegarder'); }
   return h('article', { classe: `carte alerte-${a.niveau} ${a.type === 'cumul' ? 'alerte-forte' : ''}` }, h('h2', {}, titre), h('p', { classe: 'petit' }, texte), action);

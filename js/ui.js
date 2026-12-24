@@ -36,7 +36,7 @@ export function argent(c) {
 const majuscule = (t) => t[0].toUpperCase() + t.slice(1);
 export const nomMois = (mois) => majuscule(versDate(mois).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
 export const nomJour = (iso) => majuscule(versDate(iso).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
-export const dateLongue = (iso) => versDate(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+export const dateLongue = (iso) => versDate(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).replace(/^1 /, '1er ');
 
 /* ---------- Messages et fenêtres ---------- */
 let minuteur;
