@@ -4,12 +4,10 @@ import { coutMensuel, moisDe, prochaineEcheance, resteAPayer, versDate } from '.
 import { proposerCategorie } from '../proposition.js';
 import { creerIcs, RAPPELS } from '../calendrier.js';
 import { donnerFichier } from '../sauvegarde.js';
-import { h, argent, euros, nombre, champ, choix, point, interrupteur, fenetre, confirmer, dateLongue, dire, essayer, lireMontant } from '../ui.js';
+import { h, argent, euros, champ, champMontant, choix, point, interrupteur, fenetre, confirmer, dateLongue, dire, essayer, lireMontant } from '../ui.js';
 
 const RYTHMES = { mois: 'Chaque mois', semaine: 'Chaque semaine', trimestre: 'Tous les 3 mois', annee: 'Chaque année', une: 'Une seule fois' };
 const jourCourt = (iso) => versDate(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(iso.slice(0, 4) === aujourdhui().slice(0, 4) ? {} : { year: 'numeric' }) });
-const versChamp = (centimes) => nombre(centimes).replace(/[\s\u202f\u00a0]/g, '');
-const champMontant = (centimes) => h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: centimes ? versChamp(centimes) : '' });
 
 /* ---------- Échéance ---------- */
 export function fenetrePayer(e, rendre) {

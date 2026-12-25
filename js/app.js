@@ -14,10 +14,11 @@ import agenda from './ecrans/agenda.js';
 import bilan from './ecrans/bilan.js';
 import securite from './ecrans/securite.js';
 import fixes from './ecrans/fixes.js';
+import objectifs from './ecrans/objectifs.js';
 
-const ECRANS = { accueil, saisie, operations, reglages, categories, alertes, agenda, bilan, securite, fixes };
+const ECRANS = { accueil, saisie, operations, reglages, categories, alertes, agenda, bilan, securite, fixes, objectifs };
 const MENU = [['accueil', 'Accueil'], ['saisie', 'Saisie'], ['agenda', 'Agenda'], ['bilan', 'Bilan'], ['reglages', 'Réglages']];
-const PARENT = { categories: 'reglages', securite: 'reglages', fixes: 'agenda', operations: 'accueil', alertes: 'accueil' };
+const PARENT = { categories: 'reglages', securite: 'reglages', fixes: 'agenda', objectifs: 'bilan', operations: 'accueil', alertes: 'accueil' };
 
 const zone = document.getElementById('ecran');
 const sombre = matchMedia('(prefers-color-scheme: dark)');

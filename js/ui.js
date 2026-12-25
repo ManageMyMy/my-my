@@ -100,7 +100,10 @@ export function interrupteur(nom, actif, onchange) {
   return h('input', { type: 'checkbox', role: 'switch', classe: 'interrupteur', checked: actif, 'aria-label': nom, onchange: (e) => onchange(e.target.checked, e.target) });
 }
 
+export const champMontant = (centimes) => h('input', { inputmode: 'decimal', autocomplete: 'off', placeholder: '0', value: centimes ? nombre(centimes).replace(/[\s\u202f\u00a0]/g, '') : '' });
+
 /* ---------- Taux de change ---------- */
+
 export async function demanderTaux(devise) {
   const d = DEVISES[devise];
   const connu = etat.reglages.taux[devise];

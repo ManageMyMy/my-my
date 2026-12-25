@@ -211,7 +211,45 @@ export function coutMensuel(fixes) {
   return Math.round(fixes.reduce((t, f) => t + (f.rythme === 'une' ? 0 : f.rythme === 'semaine' ? f.montant * 52 / 12 : f.montant / MOIS_DU_RYTHME[f.rythme]), 0));
 }
 
+/* ---------- Objectifs d'épargne ---------- */
+// Tout ce qui est rangé dans la sous-catégorie suivie fait avancer l'objectif.
+export function progresObjectif(o, operations, aujourdhui) {
+  const notes = operations.filter((x) => x.sens === 'depense' && x.categorieId === o.categorieId && x.sousCategorieId === o.sousCategorieId).reduce((t, x) => t + x.montant, 0);
+  const acquis = (o.depart || 0) + notes - o.retraits.reduce((t, r) => t + r.montant, 0);
+  const reste = Math.max(0, o.cible - acquis);
+  const enRetard = !!o.echeance && o.echeance < aujourdhui && reste > 0;
+  let parMois = null;
+  if (o.echeance && !enRetard && reste > 0) {
+    const [a1, m1] = aujourdhui.split('-').map(Number);
+    const [a2, m2] = o.echeance.split('-').map(Number);
+    parMois = Math.ceil(reste / Math.max(1, (a2 - a1) * 12 + m2 - m1));
+  }
+  return { acquis, reste, pourcent: pourcentage(acquis, o.cible), enRetard, parMois };
+}
+
+/* ---------- Dettes et prêts ---------- */
+const estPret = (o) => o.sens === 'entree' && o.nature === 'pret';
+// Les prêts reçus notés dans la saisie sont suivis tout seuls. L'opération liée donne toujours le montant et la date.
+export function dettesSuivies({ dettes = [], operations }) {
+  const parId = new Map(operations.map((o) => [o.id, o]));
+  const suivies = new Set(dettes.map((d) => d.operationId).filter(Boolean));
+  const fiches = [...dettes, ...operations.filter((o) => estPret(o) && !suivies.has(o.id)).map((o) => ({ id: `pret-${o.id}`, sens: 'dois', operationId: o.id, echeance: null, versements: [] }))];
+  return fiches.map((d) => {
+    const op = d.operationId ? parId.get(d.operationId) : null;
+    if (d.operationId && !(op && (d.sens === 'dois' ? estPret(op) : op.sens === 'depense'))) return null;
+    const paiements = [
+      ...d.versements.map((v) => ({ id: v.id, date: v.date, montant: v.montant, operation: false })),
+      ...operations.filter((o) => o.detteId === d.id && o.sens === (d.sens === 'dois' ? 'depense' : 'entree')).map((o) => ({ id: o.id, date: o.date, montant: o.montant, operation: true })),
+    ].sort((a, b) => b.date.localeCompare(a.date));
+    const montant = op ? op.montant : d.montant;
+    const rembourse = paiements.reduce((t, p) => t + p.montant, 0);
+    const reste = Math.max(0, montant - rembourse);
+    return { ...d, nom: d.nom || op?.libelle || 'Prêt reçu', montant, date: op ? op.date : d.date, paiements, rembourse, reste, pourcent: pourcentage(rembourse, montant), soldee: reste === 0 };
+  }).filter(Boolean);
+}
+
 /* ---------- Report du reste ---------- */
+
 // Partage le reste entre les catégories qui en ont encore, en tenant compte des dépassements.
 export function partsReport(bilan, vers, montant, valides) {
   if (vers === 'aucun' || montant <= 0) return {};
@@ -260,6 +298,9 @@ export function listeAlertes(aujourdhui, donnees) {
   // Seules les échéances à confirmer demandent une action : 3 jours avant, puis tant qu'elles ne sont pas payées.
   for (const e of echeances('', jourPlus(aujourdhui, 3), donnees)) {
     if (!e.fixe.auto) alertes.push({ type: 'echeance', niveau: e.date <= aujourdhui ? 'orange' : 'bleu', echeance: e });
+  }
+  for (const d of dettesSuivies(donnees)) {
+    if (!d.soldee && d.echeance && d.echeance <= jourPlus(aujourdhui, 3)) alertes.push({ type: 'dette', niveau: d.echeance <= aujourdhui ? 'orange' : 'bleu', dette: d });
   }
   if (bilan.actif) {
     for (const l of bilan.lignes) {

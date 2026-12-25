@@ -1,11 +1,11 @@
 // Garde une copie de l'application pour qu'elle s'ouvre sans connexion.
 // À chaque mise en ligne, changer VERSION : les appareils reçoivent alors la mise à jour.
-const VERSION = 'budget-2';
+const VERSION = 'budget-3';
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'icone.svg', 'icones/180.png', 'icones/192.png', 'icones/512.png', 'css/style.css',
   'js/app.js', 'js/calculs.js', 'js/calendrier.js', 'js/chiffrement.js', 'js/conseils.js', 'js/defauts.js', 'js/etat.js', 'js/proposition.js', 'js/sauvegarde.js',
   'js/securite.js', 'js/stockage.js', 'js/ui.js', 'js/verrou.js',
-  'js/ecrans/accueil.js', 'js/ecrans/agenda.js', 'js/ecrans/alertes.js', 'js/ecrans/bilan.js', 'js/ecrans/categories.js', 'js/ecrans/deplacer.js', 'js/ecrans/fixes.js',
+  'js/ecrans/accueil.js', 'js/ecrans/agenda.js', 'js/ecrans/alertes.js', 'js/ecrans/bilan.js', 'js/ecrans/categories.js', 'js/ecrans/deplacer.js', 'js/ecrans/fixes.js', 'js/ecrans/objectifs.js',
   'js/ecrans/operations.js', 'js/ecrans/reglages.js', 'js/ecrans/saisie.js', 'js/ecrans/securite.js',
 ];
 

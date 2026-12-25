@@ -76,6 +76,7 @@ export default function reglages({ rendre }) {
         carteModeles(rendre),
         h('a', { classe: 'bouton large', href: '#/categories' }, 'Gérer les catégories (+)'),
         h('a', { classe: 'bouton leger large', href: '#/fixes' }, 'Dépenses fixes et échéances'),
+        h('a', { classe: 'bouton leger large', href: '#/objectifs' }, 'Objectifs et dettes'),
         choixReport(rendre),
         h('section', { classe: 'carte' }, h('h2', {}, 'Apparence'),
           choix('Apparence', [['clair', 'Clair'], ['sombre', 'Sombre'], ['auto', 'Auto'], ['vif', 'Vif']], etat.reglages.apparence,

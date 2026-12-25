@@ -131,6 +131,12 @@ body.cache > #verrou { visibility: visible; }
 .ecran-fixes .colonnes .actions { flex-wrap: wrap; }
 .ecran-fixes .colonnes .actions .bouton { padding-inline: 10px; overflow-wrap: normal; }
 
+/* Objectifs et dettes */
+h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
+.souples { flex-wrap: wrap; } .souples .bouton { padding-inline: 10px; }
+.mini-but { display: grid; gap: 5px; }
+.ecran-objectifs .pile > .rang { margin-top: 6px; }
+
 /* Bilan */
 .repartition { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .anneau { position: relative; width: 150px; flex: none; margin: 0 auto; }

@@ -104,7 +104,7 @@ export default function saisie({ params }) {
           h('input', { type: 'checkbox', role: 'switch', classe: 'interrupteur', checked: f.suivant, onchange: (e) => { f.suivant = e.target.checked; } })),
         h('p', { classe: 'petit' }, 'La dîme est calculée automatiquement sur ce revenu.')] : []),
         ...(nature === 'remboursement' ? [h('p', { classe: 'legende' }, 'Catégorie à recréditer'), selectCategorie('Catégorie à recréditer'), h('p', { classe: 'petit' }, 'Pas de dîme : ce n’est pas un revenu.')] : []),
-        ...(nature === 'pret' ? [h('p', { classe: 'petit' }, 'Noté comme une dette à rendre : pas de dîme, et ton disponible ne change pas.')] : []));
+        ...(nature === 'pret' ? [h('p', { classe: 'petit' }, 'Noté comme une dette à rendre, suivie dans « Objectifs et dettes » : pas de dîme, et ton disponible ne change pas.')] : []));
     }
     if (repere) [zoneSens, zoneDate, zoneType].flatMap((z) => [...z.querySelectorAll('button')]).find((b) => b.textContent === repere)?.focus();
   }
@@ -146,7 +146,7 @@ export default function saisie({ params }) {
   }
 
   async function supprimer() {
-    if (!await confirmer('Supprimer cette opération ?', `${ancienne.libelle || 'Opération'} · ${euros(ancienne.montant)}. Cette action est définitive.`, 'Supprimer', true)) return;
+    if (!await confirmer('Supprimer cette opération ?', `${ancienne.libelle || 'Opération'} · ${euros(ancienne.montant)}. ${ancienne.nature === 'pret' || etat.dettes.some((d) => d.operationId === ancienne.id) ? 'Le suivi de ce prêt sera supprimé aussi. ' : ''}Cette action est définitive.`, 'Supprimer', true)) return;
     await essayer(async () => { await supprimerOperation(ancienne.id); dire('Opération supprimée'); location.replace(`#/operations/${ancienne.mois}`); });
   }
 

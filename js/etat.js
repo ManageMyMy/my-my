@@ -4,7 +4,7 @@ import { CATEGORIES, CATEGORIE_DETTES, REPARTITION, DEVISES } from './defauts.js
 import { isoLocal, moisDe, repartitionDu, totalParts, partsReport, echeances } from './calculs.js';
 import { normaliser } from './proposition.js';
 
-export const etat = { reglages: null, categories: [], operations: [], repartitions: [], mouvements: [], reports: [], fixes: [], memoire: null };
+export const etat = { reglages: null, categories: [], operations: [], repartitions: [], mouvements: [], reports: [], fixes: [], objectifs: [], dettes: [], memoire: null };
 
 export const uuid = () => crypto.randomUUID();
 export const aujourdhui = () => isoLocal();
@@ -16,7 +16,7 @@ function dater(fiche) {
   return { ...fiche, id: fiche.id || uuid(), auteur: fiche.auteur || etat.reglages.profilId, creeLe: fiche.creeLe || maintenant, modifieLe: maintenant };
 }
 
-const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports', fixe: 'fixes' };
+const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports', fixe: 'fixes', objectif: 'objectifs', dette: 'dettes' };
 
 // La mémoire n'est modifiée qu'après une écriture réussie.
 async function sauver(...fiches) {
@@ -84,7 +84,9 @@ export async function supprimerOperation(id) {
   const f = op?.fixeId && etat.fixes.find((x) => x.id === op.fixeId);
   // Une dépense fixe automatique supprimée ne doit pas revenir au prochain démarrage.
   const notee = f?.auto ? dater({ ...f, ignorees: [...f.ignorees, op.echeance] }) : null;
-  await ecrire(notee ? [notee] : [], [id]);
+  const liees = etat.dettes.filter((d) => d.operationId === id).map((d) => d.id);
+  await ecrire(notee ? [notee] : [], [id, ...liees]);
+  etat.dettes = etat.dettes.filter((d) => !liees.includes(d.id));
   if (notee) etat.fixes = etat.fixes.map((x) => (x.id === notee.id ? notee : x));
   etat.operations = etat.operations.filter((o) => o.id !== id);
 }
@@ -116,6 +118,56 @@ export async function enregistrerFixe(f) {
 export async function supprimerFixe(id) {
   await ecrire([], [id]);
   etat.fixes = etat.fixes.filter((f) => f.id !== id);
+}
+
+/* ---------- Objectifs d'épargne ---------- */
+const operationSimple = (o) => ({ type: 'operation', id: uuid(), sens: 'depense', nature: null, categorieId: null, sousCategorieId: null, devise: 'EUR', taux: 1, ...o, montantDevise: o.montant, mois: moisDe(o.date) });
+
+export const categorieEpargne = () => (existe('epargne') ? categorie('epargne') : categoriesActives().find((c) => c.sens === 'objectif' && c.role !== 'dime')) || null;
+
+// nouvelleDans : catégorie où créer une sous-catégorie du même nom, en une seule écriture.
+export function enregistrerObjectif(o, nouvelleDans) {
+  const fiche = { type: 'objectif', depart: 0, retraits: [], ...o };
+  if (!nouvelleDans) return sauver(fiche);
+  const s = { id: uuid(), nom: o.nom, creeLe: new Date().toISOString() };
+  return sauver({ ...fiche, categorieId: nouvelleDans.id, sousCategorieId: s.id }, { ...nouvelleDans, sous: [...nouvelleDans.sous, s] });
+}
+export const mettreDeCote = (o, { montant, date }) => sauver(operationSimple({ montant, date, libelle: o.nom, categorieId: o.categorieId, sousCategorieId: o.sousCategorieId }));
+export const retirerObjectif = (o, { montant, date }) => sauver({ ...o, retraits: [...o.retraits, { id: uuid(), montant, date }] });
+export async function supprimerObjectif(id) {
+  await ecrire([], [id]);
+  etat.objectifs = etat.objectifs.filter((o) => o.id !== id);
+}
+
+/* ---------- Dettes et prêts ---------- */
+// La fiche enregistrée ; un prêt reçu dans la saisie n'en a pas avant sa première modification.
+const ficheDette = (d) => etat.dettes.find((x) => x.id === d.id) || { type: 'dette', id: d.id, sens: d.sens, operationId: d.operationId || null, echeance: d.echeance || null, versements: [] };
+
+export function enregistrerDette(ancienne, { sens, nom, montant, date, echeance }, categorieId) {
+  const fiche = { ...(ancienne ? ficheDette(ancienne) : { type: 'dette', id: uuid(), sens, operationId: null, versements: [], ...(sens === 'prete' ? { categorieId } : {}) }), nom, montant, date, echeance };
+  if (!ancienne && sens === 'prete' && categorieId) {
+    const op = operationSimple({ montant, date, libelle: `Prêt à ${nom}`, categorieId });
+    return sauver({ ...fiche, operationId: op.id }, op);
+  }
+  const op = fiche.operationId && etat.operations.find((o) => o.id === fiche.operationId);
+  if (!op || (op.montant === montant && op.date === date)) return sauver(fiche);
+  return sauver(fiche, { ...op, date, mois: op.date === date ? op.mois : moisDe(date), ...(op.montant === montant ? {} : { montant, montantDevise: montant, devise: 'EUR', taux: 1 }) });
+}
+
+// Avec une catégorie, le remboursement est une opération du budget ; sinon il est gardé dans la fiche.
+export function enregistrerVersement(d, { montant, date, categorieId }) {
+  const fiche = { ...ficheDette(d), categorieId };
+  if (!categorieId) return sauver({ ...fiche, versements: [...fiche.versements, { id: uuid(), montant, date }] });
+  const recu = d.sens === 'prete' ? { sens: 'entree', nature: 'remboursement', sousCategorieId: 'ent-remboursement' } : {};
+  return sauver(fiche, operationSimple({ montant, date, libelle: `Remboursement · ${d.nom}`, categorieId, detteId: d.id, ...recu }));
+}
+export const retirerVersement = (d, id) => { const f = ficheDette(d); return sauver({ ...f, versements: f.versements.filter((v) => v.id !== id) }); };
+
+export async function supprimerDette(d) {
+  const ids = [d.id, d.operationId, ...d.paiements.filter((p) => p.operation).map((p) => p.id)].filter(Boolean);
+  await ecrire([], ids);
+  etat.dettes = etat.dettes.filter((x) => x.id !== d.id);
+  etat.operations = etat.operations.filter((o) => !ids.includes(o.id));
 }
 
 /* ---------- Répartition ---------- */

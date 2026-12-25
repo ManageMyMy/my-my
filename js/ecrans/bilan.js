@@ -83,7 +83,7 @@ export default function bilan({ rendre }) {
   }
 
   return [
-    h('h1', {}, 'Bilan'),
+    h('header', { classe: 'entete' }, h('h1', {}, 'Bilan'), h('a', { classe: 'bouton leger', href: '#/objectifs' }, 'Objectifs et dettes')),
     choix('Période', [['jour', 'Jour'], ['semaine', 'Semaine'], ['mois', 'Mois'], ['annee', 'Année']], type, (t) => { type = t; rendre(); }),
     h('div', { classe: 'carte rang' },
       h('button', { type: 'button', classe: 'fleche', 'aria-label': 'Période précédente', onclick: () => aller(-1) }, '‹'),

@@ -5,6 +5,7 @@ import { h, argent, nomMois, choix, point, assurerTaux, essayer } from '../ui.js
 import { ligneOperation } from './operations.js';
 import { fenetreDeplacer, peutCouvrir } from './deplacer.js';
 import { carteEcheances } from './fixes.js';
+import { carteObjectifs } from './objectifs.js';
 
 let moisVu = null; // null = mois en cours
 
@@ -75,6 +76,7 @@ export default function accueil({ rendre }) {
         bilan.nbAClasser > 0 && h('a', { classe: 'carte lien-carte orange', href: '#/operations/a-classer' },
           h('strong', {}, `${bilan.nbAClasser} opération${bilan.nbAClasser > 1 ? 's' : ''} à classer`), h('span', {}, argent(bilan.aClasser))),
         mois === moisActuel && carteEcheances(bilan, rendre),
+        mois === moisActuel && carteObjectifs(),
         h('section', { classe: 'carte recentes' },
           h('div', { classe: 'rang' }, h('h2', {}, 'Dernières opérations'), h('a', { href: `#/operations/${mois}` }, 'Tout voir')),
           recentes.length ? h('ul', { classe: 'liste' }, recentes.map((o) => ligneOperation(o, true))) : h('p', { classe: 'discret' }, 'Aucune opération ce mois-ci.'))),
