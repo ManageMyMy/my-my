@@ -1,5 +1,5 @@
 // Données en mémoire et actions qui les modifient.
-import { toutLire, ecrire, demanderPersistance } from './stockage.js';
+import { toutLire, ecrire as ecrireFiches, nouvellePhoto, demanderPersistance } from './stockage.js';
 import { CATEGORIES, CATEGORIE_DETTES, REPARTITION, DEVISES } from './defauts.js';
 import { isoLocal, moisDe, repartitionDu, totalParts, partsReport, echeances } from './calculs.js';
 import { normaliser } from './proposition.js';
@@ -18,10 +18,18 @@ function dater(fiche) {
 
 const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports', fixe: 'fixes', objectif: 'objectifs', dette: 'dettes', voyage: 'voyages' };
 
+// La photo d'une opération supprimée, ou remplacée, part avec elle.
+function ecrire(fiches, ids = [], photos = []) {
+  const suivantes = new Map(fiches.filter((f) => f.type === 'operation').map((f) => [f.id, f.photo?.id]));
+  const perdues = etat.operations.filter((o) => o.photo && (ids.includes(o.id) || (suivantes.has(o.id) && suivantes.get(o.id) !== o.photo.id))).map((o) => o.photo.id);
+  return ecrireFiches(fiches, [...ids, ...perdues], photos);
+}
+
 // La mémoire n'est modifiée qu'après une écriture réussie.
-async function sauver(...fiches) {
+const sauver = (...fiches) => sauverAvec([], ...fiches);
+async function sauverAvec(photos, ...fiches) {
   const datees = fiches.map(dater);
-  await ecrire(datees);
+  await ecrire(datees, [], photos);
   for (const f of datees) {
     if (f.type === 'reglages') etat.reglages = f;
     else if (f.type === 'memoire') etat.memoire = f;
@@ -67,17 +75,22 @@ export const changerReglages = (modifs) => sauver({ ...etat.reglages, ...modifs 
 export const changerTaux = (devise, valeur) => changerReglages({ taux: { ...etat.reglages.taux, [devise]: { valeur, date: aujourdhui() } } });
 
 /* ---------- Opérations ---------- */
-export async function enregistrerOperation(op, retenir) {
-  const fiches = [{ type: 'operation', ...op }];
+// photo : des octets pour la joindre, null pour la retirer, rien pour ne pas y toucher.
+export async function enregistrerOperation(op, retenir, photo) {
+  const jointe = photo ? nouvellePhoto(photo) : null;
+  const fiches = [{ type: 'operation', ...op, ...(photo === undefined ? {} : { photo: jointe && { id: jointe.id, taille: photo.length } }) }];
   const cle = normaliser(op.libelle);
   if (retenir && cle && op.sens === 'depense' && op.categorieId) {
     const cible = { c: op.categorieId, s: op.sousCategorieId || null };
     fiches.push({ ...etat.memoire, mots: { ...etat.memoire.mots, [cle]: cible } });
   }
-  const [faite] = await sauver(...fiches);
+  const [faite] = await sauverAvec(jointe ? [jointe] : [], ...fiches);
   demanderPersistance();
   return faite;
 }
+
+export const operationsAvecPhoto = (avant = '9999') => etat.operations.filter((o) => o.photo && o.date < avant);
+export const supprimerPhotos = (avant) => sauver(...operationsAvecPhoto(avant).map((o) => ({ ...o, photo: null })));
 
 export async function supprimerOperation(id) {
   const op = etat.operations.find((o) => o.id === id);

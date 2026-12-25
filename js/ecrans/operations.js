@@ -14,6 +14,7 @@ export function ligneOperation(o, avecDate) {
     avecDate && versDate(o.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }),
     o.libelle && type,
     o.devise !== 'EUR' && `${nombre(o.montantDevise)} ${DEVISES[o.devise].signe}`,
+    o.photo && 'reçu joint',
     o.mois !== moisDe(o.date) && `compté en ${nomMois(o.mois).toLowerCase()}`,
   ].filter(Boolean).join(' · ');
   return h('li', {}, h('a', { href: `#/saisie/${o.id}`, classe: 'operation' },

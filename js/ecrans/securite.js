@@ -1,8 +1,10 @@
-import { etat, aujourdhui, charger, changerReglages } from '../etat.js';
+import { etat, aujourdhui, charger, changerReglages, operationsAvecPhoto, supprimerPhotos } from '../etat.js';
 import { securite, activerCode, changerCode, desactiverCode, codeJuste, activerFace, desactiverFace, changerDelai, faceDisponible, nomFace } from '../securite.js';
 import { verrouiller } from '../verrou.js';
 import { creerSauvegarde, lireSauvegarde, restaurer, donnerFichier } from '../sauvegarde.js';
-import { h, champ, choix, interrupteur, fenetre, dire, essayer, dateLongue } from '../ui.js';
+import { jourPlus } from '../calculs.js';
+import { poids } from '../photo.js';
+import { h, champ, choix, confirmer, interrupteur, fenetre, dire, essayer, dateLongue } from '../ui.js';
 
 const champCode = () => h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 6 });
 const champSecret = (auto) => h('input', { type: 'password', autocomplete: auto, maxlength: 200 });
@@ -63,7 +65,7 @@ async function sauvegarder(rendre) {
   let donne = false;
   await fenetre({
     titre: 'Sauvegarde prête', bouton: 'Enregistrer le fichier',
-    contenu: [h('p', {}, `${fichier.name}. Range ce fichier ailleurs que sur ce téléphone : iCloud Drive, Google Drive ou ton ordinateur.`)],
+    contenu: [h('p', {}, `${fichier.name} (${poids(fichier.size)}). Range ce fichier ailleurs que sur ce téléphone : iCloud Drive, Google Drive ou ton ordinateur.`)],
     valider: async () => { donne = await donnerFichier(fichier); return donne ? null : 'Le fichier n’a pas été enregistré.'; },
   });
   if (donne) { await essayer(() => changerReglages({ derniereSauvegarde: date })); dire('Sauvegarde créée'); rendre(); }
@@ -80,12 +82,26 @@ async function restaurerFichier(fichier, rendre) {
   const ici = etat.operations.length;
   if (!await fenetre({
     titre: 'Remplacer les données ?', bouton: 'Remplacer', danger: ici > 0,
-    contenu: [h('p', {}, `Sauvegarde du ${dateLongue(lue.date)} : ${nb} opération${nb > 1 ? 's' : ''}.`),
+    contenu: [h('p', {}, `Sauvegarde du ${dateLongue(lue.date)} : ${nb} opération${nb > 1 ? 's' : ''}${lue.photos.length ? ` et ${lue.photos.length} photo${lue.photos.length > 1 ? 's' : ''} de reçu` : ''}.`),
       h('p', {}, ici ? `Elle remplacera définitivement tout ce qui est sur cet appareil (${ici} opération${ici > 1 ? 's' : ''}).` : 'Aucune opération ne sera perdue sur cet appareil.')],
     valider: async () => { await restaurer(lue); await charger(); return null; },
   })) return;
   dire('Sauvegarde restaurée');
   rendre();
+}
+
+function cartePhotos(rendre) {
+  const toutes = operationsAvecPhoto();
+  const limite = jourPlus(aujourdhui(), -365);
+  const anciennes = operationsAvecPhoto(limite).length;
+  const pluriel = (n) => `${n} photo${n > 1 ? 's' : ''}`;
+  return h('section', { classe: 'carte' }, h('h2', {}, 'Photos des reçus'),
+    h('p', {}, toutes.length ? `${pluriel(toutes.length)} · ${poids(toutes.reduce((t, o) => t + o.photo.taille, 0))}` : 'Aucune photo pour le moment.'),
+    h('p', { classe: 'petit' }, 'Elles sont réduites, gardées sur cet appareil et incluses dans tes sauvegardes.'),
+    anciennes > 0 && h('button', { type: 'button', classe: 'bouton leger texte-danger', onclick: async () => {
+      if (await confirmer(`Supprimer ${pluriel(anciennes)} ?`, 'Seules les photos de plus d’un an sont supprimées, définitivement. Tes opérations restent.', 'Supprimer', true)
+        && await essayer(() => supprimerPhotos(limite))) { dire('Photos supprimées'); rendre(); }
+    } }, `Supprimer celles de plus d’un an (${anciennes})`));
 }
 
 export default function ecranSecurite({ rendre }) {
@@ -128,6 +144,7 @@ export default function ecranSecurite({ rendre }) {
             h('button', { type: 'button', classe: 'bouton leger', onclick: () => fichier.click() }, 'Restaurer')), fichier,
           h('div', { classe: 'rang' }, h('span', {}, 'Rappel chaque semaine'), interrupteur('Rappel chaque semaine', etat.reglages.rappel !== false, (v) => essayer(async () => { await changerReglages({ rappel: v }); rendre(); }))),
           h('p', { classe: 'avertissement' }, 'Note ton mot de passe : sans lui, la sauvegarde est illisible.')),
+        cartePhotos(rendre),
         h('section', { classe: 'carte' }, h('h2', {}, 'Changer d’appareil'),
           h('p', { classe: 'petit' }, 'Sauvegarde ici, envoie-toi le fichier, puis touche « Restaurer » sur l’autre appareil (iPhone, Android ou PC). La restauration remplace les données, elle ne les mélange pas. Le verrouillage est à régler sur chaque appareil.')))),
   ];

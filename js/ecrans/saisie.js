@@ -1,7 +1,8 @@
 import { etat, aujourdhui, categorie, categoriesActives, sousActives, existe, enregistrerOperation, supprimerOperation, tauxDe } from '../etat.js';
 import { bilanMois, jourPlus, moisDe, moisPlus, versEuros, voyageDu } from '../calculs.js';
 import { DEVISES } from '../defauts.js';
-import { proposerCategorie, proposerEntree, ressembleAUneEntree } from '../proposition.js';
+import { image, lirePhoto, poids, reduirePhoto, voirPhoto } from '../photo.js';
+import { lireDictee, proposerCategorie, proposerEntree, ressembleAUneEntree } from '../proposition.js';
 import { h, champ, choix, euros, argent, nombre, nomMois, dateLongue, dire, essayer, confirmer, assurerTaux, lireMontant } from '../ui.js';
 import { fenetreCategorie, fenetreSous } from './categories.js';
 
@@ -14,7 +15,7 @@ export default function saisie({ params }) {
 
   // Pendant un voyage, la monnaie locale est déjà choisie.
   const deviseDu = (date) => { const v = voyageDu(date, etat.voyages); return v && tauxDe(v.devise) ? v.devise : 'EUR'; };
-  const vide = (date = aujourdhui()) => ({ sens: 'depense', devise: deviseDu(date), deviseChoisie: false, voyage: true, date, categorieId: null, sousDepense: null, sousEntree: 'ent-salaire', suivant: false, choisi: false, sousChoisie: false, ignorerEntree: false });
+  const vide = (date = aujourdhui()) => ({ sens: 'depense', devise: deviseDu(date), deviseChoisie: false, voyage: true, date, categorieId: null, sousDepense: null, sousEntree: 'ent-salaire', suivant: false, choisi: false, sousChoisie: false, ignorerEntree: false, photo: undefined });
   let f = vide(/^\d{4}-\d{2}-\d{2}$/.test(params[1] || '') ? params[1] : undefined);
   if (ancienne) {
     const entree = ancienne.sens === 'entree';
@@ -24,7 +25,7 @@ export default function saisie({ params }) {
   }
 
   const montant = h('input', { classe: 'montant', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', placeholder: '0', 'aria-label': 'Montant',
-    value: ancienne ? nombre(ancienne.montantDevise).replace(/[\s\u202f\u00a0]/g, '') : '', oninput: () => { erreur.textContent = ''; dessinerEquivalent(); } });
+    value: ancienne ? nombre(ancienne.montantDevise).replace(/[\s\u202f\u00a0]/g, '') : '', oninput: () => { erreur.textContent = ''; dessinerEquivalent(); if (zoneDictee.firstChild) dessiner(); } });
   const devise = h('select', { 'aria-label': 'Monnaie', onchange: async () => {
     if (await assurerTaux(devise.value)) { f.devise = devise.value; f.deviseChoisie = true; } else devise.value = f.devise;
     dessinerEquivalent();
@@ -35,10 +36,51 @@ export default function saisie({ params }) {
   const libelle = h('input', { autocomplete: 'off', maxlength: 80, placeholder: 'Exemple : riz', value: ancienne?.libelle || '', enterkeyhint: 'done', oninput: () => { proposer(); dessiner(); } });
   const date = h('input', { type: 'date', value: f.date, 'aria-label': 'Date', onchange: () => changerDate(date.value || aujourdhui()) });
   const zoneVoyage = h('div');
+  const zoneDictee = h('div', { 'aria-live': 'polite' });
   const zoneSens = h('div');
   const zoneDate = h('div');
   const zoneConseil = h('div', { 'aria-live': 'polite' });
   const zoneType = h('section', { classe: 'carte' });
+
+  const zonePhoto = h('div', { 'aria-live': 'polite' });
+  const appareil = h('button', { type: 'button', classe: 'bouton leger carre', 'aria-label': 'Photo du reçu', title: 'Photo du reçu', onclick: () => fichier.click() }, '📷');
+  const fichier = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    const choisi = fichier.files[0];
+    fichier.value = '';
+    if (!choisi || bouton.disabled) return;
+    bouton.disabled = appareil.disabled = true; // rien n'est enregistré avant la fin de la réduction
+    zonePhoto.replaceChildren(h('p', { classe: 'petit' }, 'Préparation de la photo…'));
+    try { f.photo = await reduirePhoto(choisi); } catch (e) { console.warn(e); dire(e.message); }
+    bouton.disabled = appareil.disabled = false;
+    dessinerPhoto();
+  } });
+
+  function dessinerPhoto() {
+    const rangee = f.photo === undefined ? ancienne?.photo : null;
+    if (!f.photo && !rangee) { zonePhoto.replaceChildren(); return; }
+    const vignette = h('button', { type: 'button', classe: 'vignette', 'aria-label': 'Voir la photo du reçu', disabled: true });
+    const montrer = (octets) => {
+      if (!octets) { vignette.textContent = '?'; return; }
+      vignette.append(image(octets, ''));
+      vignette.disabled = false;
+      vignette.onclick = () => voirPhoto(octets);
+    };
+    if (rangee) essayer(() => lirePhoto(rangee.id)).then(montrer); else montrer(f.photo);
+    zonePhoto.replaceChildren(h('div', { classe: 'rang serre' }, vignette, h('span', { classe: 'petit operation-texte' }, `Reçu joint · ${poids(rangee ? rangee.taille : f.photo.length)}`),
+      h('button', { type: 'button', classe: 'bouton mini', onclick: () => { f.photo = ancienne?.photo ? null : undefined; dessinerPhoto(); appareil.focus(); } }, 'Retirer')));
+  }
+
+  // Une phrase dictée peut contenir le montant : il est proposé, jamais enregistré sans vérification.
+  async function prendreDictee(d) {
+    if (d.devise !== f.devise) {
+      if (!await assurerTaux(d.devise)) return;
+      f.devise = d.devise; f.deviseChoisie = true; devise.value = d.devise;
+    }
+    montant.value = nombre(d.montant).replace(/[\s\u202f\u00a0]/g, '');
+    libelle.value = d.libelle;
+    erreur.textContent = '';
+    proposer(); dessiner(); dessinerEquivalent();
+  }
 
   // Une opération gardée dans sa monnaie d'origine conserve son taux d'origine.
   const tauxUtilise = () => (ancienne && ancienne.devise === f.devise ? ancienne.taux : tauxDe(f.devise));
@@ -98,6 +140,9 @@ export default function saisie({ params }) {
     zoneVoyage.replaceChildren(...(v ? [h('label', { classe: 'rang' }, h('span', {}, `Dépense du voyage « ${v.nom} »`),
       h('input', { type: 'checkbox', role: 'switch', classe: 'interrupteur', checked: f.voyage, onchange: (e) => { f.voyage = e.target.checked; } }))] : []));
 
+    const dictee = !lireMontant(montant.value) && lireDictee(libelle.value);
+    zoneDictee.replaceChildren(...(dictee ? [h('button', { type: 'button', classe: 'bouton large', onclick: () => prendreDictee(dictee) }, `Utiliser ${nombre(dictee.montant)}\u00a0${DEVISES[dictee.devise].signe}`)] : []));
+
     zoneConseil.replaceChildren();
     if (f.sens === 'depense' && !f.ignorerEntree && ressembleAUneEntree(libelle.value)) {
       zoneConseil.append(h('div', { classe: 'carte orange' }, h('p', {}, h('strong', {}, 'On dirait une entrée d’argent. C’est bien ça ?')),
@@ -129,6 +174,8 @@ export default function saisie({ params }) {
     e.preventDefault();
     if (bouton.disabled) return;
     const v = lireMontant(montant.value);
+    const dictee = !v && lireDictee(libelle.value);
+    if (dictee) { await prendreDictee(dictee); if (lireMontant(montant.value)) erreur.textContent = 'Montant lu dans ton texte : vérifie-le, puis enregistre.'; return; }
     if (!v) { erreur.textContent = 'Saisis un montant, par exemple 25 ou 25,50.'; montant.focus(); return; }
     const taux = tauxUtilise();
     const centimes = versEuros(v, taux);
@@ -144,7 +191,7 @@ export default function saisie({ params }) {
       voyageId: (!entree && f.voyage && voyageVise()?.id) || null,
     };
     bouton.disabled = true;
-    const faite = await essayer(() => enregistrerOperation(op, f.choisi));
+    const faite = await essayer(() => enregistrerOperation(op, f.choisi, f.photo));
     bouton.disabled = false;
     if (!faite) return;
 
@@ -157,7 +204,7 @@ export default function saisie({ params }) {
     if (ancienne) { location.replace(`#/operations/${op.mois}`); return; }
     f = vide();
     montant.value = ''; libelle.value = ''; devise.value = f.devise;
-    dessinerEquivalent(); dessiner(); montant.focus();
+    dessinerEquivalent(); dessiner(); dessinerPhoto(); montant.focus();
   }
 
   async function supprimer() {
@@ -168,6 +215,7 @@ export default function saisie({ params }) {
   if (!ancienne) proposer();
   dessiner();
   dessinerEquivalent();
+  dessinerPhoto();
   // Sur PC, le curseur est déjà dans le montant.
   if (!ancienne && matchMedia('(pointer: fine)').matches) queueMicrotask(() => montant.focus());
 
@@ -178,7 +226,8 @@ export default function saisie({ params }) {
         h('section', { classe: 'carte' },
           h('p', { classe: 'legende' }, 'Montant (seul champ obligatoire)'),
           h('div', { classe: 'rang serre' }, montant, devise), equivalent, erreur,
-          champ('Libellé (facultatif)', libelle), champ('Date', date), zoneDate, zoneVoyage)),
+          h('div', { classe: 'rang serre bas' }, champ('Libellé (facultatif)', libelle), appareil), fichier,
+          h('p', { classe: 'petit' }, 'Au micro du clavier, tu peux dire « taxi 12 euros ».'), zoneDictee, zonePhoto, champ('Date', date), zoneDate, zoneVoyage)),
       h('div', { classe: 'pile' }, zoneConseil, zoneType, bouton,
         ancienne && h('button', { type: 'button', classe: 'bouton leger texte-danger', onclick: supprimer }, 'Supprimer'),
         h('p', { classe: 'petit grand-ecran' }, 'Astuce : la touche Entrée enregistre.'))),
