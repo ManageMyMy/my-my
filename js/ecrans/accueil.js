@@ -6,6 +6,7 @@ import { ligneOperation } from './operations.js';
 import { fenetreDeplacer, peutCouvrir } from './deplacer.js';
 import { carteEcheances } from './fixes.js';
 import { carteObjectifs } from './objectifs.js';
+import { carteVoyage } from './voyages.js';
 
 let moisVu = null; // null = mois en cours
 
@@ -75,6 +76,7 @@ export default function accueil({ rendre }) {
           h('p', {}, infos.join(' · '))),
         bilan.nbAClasser > 0 && h('a', { classe: 'carte lien-carte orange', href: '#/operations/a-classer' },
           h('strong', {}, `${bilan.nbAClasser} opération${bilan.nbAClasser > 1 ? 's' : ''} à classer`), h('span', {}, argent(bilan.aClasser))),
+        mois === moisActuel && carteVoyage(),
         mois === moisActuel && carteEcheances(bilan, rendre),
         mois === moisActuel && carteObjectifs(),
         h('section', { classe: 'carte recentes' },

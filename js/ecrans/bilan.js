@@ -1,7 +1,9 @@
 import { etat, aujourdhui, categoriesActives } from '../etat.js';
 import { bilanMois, bilanPeriode, evolution, periode, periodeVoisine, moisDe, moisPlus, versDate } from '../calculs.js';
 import { conseilsDuMois } from '../conseils.js';
-import { h, argent, choix, nomMois, nomJour, point } from '../ui.js';
+import { feuillesExport, fichierExcel } from '../excel.js';
+import { donnerFichier } from '../sauvegarde.js';
+import { h, argent, champ, choix, dire, fenetre, nomMois, nomJour, point } from '../ui.js';
 
 let type = 'mois';
 let date = null; // null = période en cours
@@ -63,6 +65,25 @@ function detail(b) {
     b.lignes.length > 0 && h('p', { classe: 'petit' }, 'Touche une catégorie pour voir ses sous-catégories.'));
 }
 
+async function exporter(d) {
+  const annee = d.slice(0, 4);
+  const options = { ...(type === 'annee' ? {} : { [type]: TITRES[type](periode(type, d)) }), annee: `Année ${annee}`, tout: 'Toutes mes opérations' };
+  const quoi = h('select', {}, Object.entries(options).map(([id, texte]) => h('option', { value: id }, texte)));
+  let donne = false;
+  await fenetre({
+    titre: 'Exporter vers Excel', bouton: 'Créer le fichier',
+    contenu: [champ('Période', quoi), h('p', { classe: 'avertissement' }, 'Ce fichier n’est pas chiffré : toute personne qui l’ouvre peut lire tes montants. Range-le en lieu sûr.'),
+      h('p', { classe: 'petit' }, 'Il s’ouvre avec Excel, Numbers ou Google Sheets. Pour restaurer tes données, il faut une sauvegarde, pas ce fichier.')],
+    valider: async () => {
+      const t = quoi.value;
+      const nom = `my-my-${t === 'tout' ? 'tout' : t === 'annee' ? annee : t === 'mois' ? d.slice(0, 7) : periode(t, d).de}.xlsx`;
+      donne = await donnerFichier(fichierExcel(nom, feuillesExport(t, d, options[t], etat)));
+      return donne ? null : 'Le fichier n’a pas été enregistré.';
+    },
+  });
+  if (donne) dire('Fichier Excel créé');
+}
+
 export default function bilan({ rendre }) {
   const auj = aujourdhui();
   const d = date || auj;
@@ -95,7 +116,8 @@ export default function bilan({ rendre }) {
         h('p', { classe: 'petit' }, `Revenus : ${argent(b.revenu)} · Avec dîme, épargne et investissement : ${argent(b.utilises)}`),
         b.lignes.some((l) => l.montant > 0) ? h('div', { classe: 'repartition' }, anneau(b.lignes, b.utilises),
           h('ul', { classe: 'legende-montants' }, b.lignes.map((l) => h('li', { classe: 'rang' }, h('span', {}, point(l.categorie?.couleur || GRIS), l.categorie?.nom || 'À classer'), h('strong', {}, argent(l.montant))))))
-          : h('p', { classe: 'petit' }, 'Le graphique apparaîtra dès ta première dépense.')),
+          : h('p', { classe: 'petit' }, 'Le graphique apparaîtra dès ta première dépense.'),
+        etat.operations.length > 0 && h('button', { type: 'button', classe: 'bouton leger', onclick: () => exporter(d) }, 'Exporter vers Excel')),
       h('section', { classe: 'carte' }, h('div', { classe: 'rang' }, h('h2', {}, 'Évolution'), select), barres(evolution(type, d, suivi || null, etat))),
       detail(b), conseils),
   ];

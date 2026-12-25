@@ -1,5 +1,5 @@
 import { etat, aujourdhui, categorie, categoriesActives, sousActives, existe, enregistrerOperation, supprimerOperation, tauxDe } from '../etat.js';
-import { bilanMois, jourPlus, moisDe, moisPlus, versEuros } from '../calculs.js';
+import { bilanMois, jourPlus, moisDe, moisPlus, versEuros, voyageDu } from '../calculs.js';
 import { DEVISES } from '../defauts.js';
 import { proposerCategorie, proposerEntree, ressembleAUneEntree } from '../proposition.js';
 import { h, champ, choix, euros, argent, nombre, nomMois, dateLongue, dire, essayer, confirmer, assurerTaux, lireMontant } from '../ui.js';
@@ -12,27 +12,29 @@ export default function saisie({ params }) {
   const ancienne = !nouvelle ? etat.operations.find((o) => o.id === params[0]) : null;
   if (!nouvelle && !ancienne) return [h('h1', {}, 'Opération introuvable'), h('a', { classe: 'bouton', href: '#/operations' }, 'Voir mes opérations')];
 
-  const vide = () => ({ sens: 'depense', devise: 'EUR', date: aujourdhui(), categorieId: null, sousDepense: null, sousEntree: 'ent-salaire', suivant: false, choisi: false, sousChoisie: false, ignorerEntree: false });
-  let f = vide();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(params[1] || '')) f.date = params[1];
+  // Pendant un voyage, la monnaie locale est déjà choisie.
+  const deviseDu = (date) => { const v = voyageDu(date, etat.voyages); return v && tauxDe(v.devise) ? v.devise : 'EUR'; };
+  const vide = (date = aujourdhui()) => ({ sens: 'depense', devise: deviseDu(date), deviseChoisie: false, voyage: true, date, categorieId: null, sousDepense: null, sousEntree: 'ent-salaire', suivant: false, choisi: false, sousChoisie: false, ignorerEntree: false });
+  let f = vide(/^\d{4}-\d{2}-\d{2}$/.test(params[1] || '') ? params[1] : undefined);
   if (ancienne) {
     const entree = ancienne.sens === 'entree';
     f = { ...f, sens: ancienne.sens, devise: ancienne.devise, date: ancienne.date, categorieId: ancienne.categorieId,
       sousDepense: entree ? null : ancienne.sousCategorieId, sousEntree: entree ? ancienne.sousCategorieId : 'ent-salaire',
-      suivant: ancienne.mois !== moisDe(ancienne.date), choisi: true, sousChoisie: true, ignorerEntree: true };
+      suivant: ancienne.mois !== moisDe(ancienne.date), deviseChoisie: true, voyage: !!ancienne.voyageId, choisi: true, sousChoisie: true, ignorerEntree: true };
   }
 
   const montant = h('input', { classe: 'montant', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'done', placeholder: '0', 'aria-label': 'Montant',
     value: ancienne ? nombre(ancienne.montantDevise).replace(/[\s\u202f\u00a0]/g, '') : '', oninput: () => { erreur.textContent = ''; dessinerEquivalent(); } });
   const devise = h('select', { 'aria-label': 'Monnaie', onchange: async () => {
-    if (await assurerTaux(devise.value)) f.devise = devise.value; else devise.value = f.devise;
+    if (await assurerTaux(devise.value)) { f.devise = devise.value; f.deviseChoisie = true; } else devise.value = f.devise;
     dessinerEquivalent();
   } }, Object.entries(DEVISES).map(([id, d]) => h('option', { value: id }, d.signe)));
   devise.value = f.devise;
   const equivalent = h('p', { classe: 'petit', 'aria-live': 'polite' });
   const erreur = h('p', { classe: 'erreur', role: 'alert' });
   const libelle = h('input', { autocomplete: 'off', maxlength: 80, placeholder: 'Exemple : riz', value: ancienne?.libelle || '', enterkeyhint: 'done', oninput: () => { proposer(); dessiner(); } });
-  const date = h('input', { type: 'date', value: f.date, 'aria-label': 'Date', onchange: () => { f.date = date.value || aujourdhui(); dessiner(); } });
+  const date = h('input', { type: 'date', value: f.date, 'aria-label': 'Date', onchange: () => changerDate(date.value || aujourdhui()) });
+  const zoneVoyage = h('div');
   const zoneSens = h('div');
   const zoneDate = h('div');
   const zoneConseil = h('div', { 'aria-live': 'polite' });
@@ -52,6 +54,14 @@ export default function saisie({ params }) {
     const p = proposerCategorie(libelle.value, etat.memoire.mots, existe);
     f.categorieId = p?.categorieId || null;
     f.sousDepense = p?.sousCategorieId || null;
+  }
+
+  const voyageVise = () => etat.voyages.find((v) => v.id === ancienne?.voyageId) || voyageDu(f.date, etat.voyages);
+
+  function changerDate(d) {
+    f.date = d;
+    if (!f.deviseChoisie) { f.devise = deviseDu(d); devise.value = f.devise; dessinerEquivalent(); }
+    dessiner();
   }
 
   function changerSens(sens) { f.sens = sens; f.ignorerEntree = true; proposer(); dessiner(); }
@@ -81,8 +91,12 @@ export default function saisie({ params }) {
     const auj = aujourdhui();
     zoneSens.replaceChildren(choix('Type d’opération', [['depense', '− Dépense'], ['entree', '+ Entrée']], f.sens, changerSens));
     date.value = f.date;
-    zoneDate.replaceChildren(choix('Raccourcis de date', [[auj, 'Aujourd’hui'], [jourPlus(auj, -1), 'Hier']], f.date, (j) => { f.date = j; dessiner(); }),
+    zoneDate.replaceChildren(choix('Raccourcis de date', [[auj, 'Aujourd’hui'], [jourPlus(auj, -1), 'Hier']], f.date, changerDate),
       h('p', { classe: 'petit' }, `${dateLongue(f.date)}${f.date === auj ? ' (aujourd’hui)' : f.date > auj ? ' (date à venir)' : ''}`));
+
+    const v = f.sens === 'depense' && voyageVise();
+    zoneVoyage.replaceChildren(...(v ? [h('label', { classe: 'rang' }, h('span', {}, `Dépense du voyage « ${v.nom} »`),
+      h('input', { type: 'checkbox', role: 'switch', classe: 'interrupteur', checked: f.voyage, onchange: (e) => { f.voyage = e.target.checked; } }))] : []));
 
     zoneConseil.replaceChildren();
     if (f.sens === 'depense' && !f.ignorerEntree && ressembleAUneEntree(libelle.value)) {
@@ -127,6 +141,7 @@ export default function saisie({ params }) {
       mois: nature === 'revenu' && f.suivant ? moisPlus(mois, 1) : mois,
       categorieId: entree && nature !== 'remboursement' ? null : f.categorieId,
       sousCategorieId: entree ? f.sousEntree : f.sousDepense,
+      voyageId: (!entree && f.voyage && voyageVise()?.id) || null,
     };
     bouton.disabled = true;
     const faite = await essayer(() => enregistrerOperation(op, f.choisi));
@@ -141,7 +156,7 @@ export default function saisie({ params }) {
     dire(texte);
     if (ancienne) { location.replace(`#/operations/${op.mois}`); return; }
     f = vide();
-    montant.value = ''; libelle.value = ''; devise.value = 'EUR';
+    montant.value = ''; libelle.value = ''; devise.value = f.devise;
     dessinerEquivalent(); dessiner(); montant.focus();
   }
 
@@ -163,7 +178,7 @@ export default function saisie({ params }) {
         h('section', { classe: 'carte' },
           h('p', { classe: 'legende' }, 'Montant (seul champ obligatoire)'),
           h('div', { classe: 'rang serre' }, montant, devise), equivalent, erreur,
-          champ('Libellé (facultatif)', libelle), champ('Date', date), zoneDate)),
+          champ('Libellé (facultatif)', libelle), champ('Date', date), zoneDate, zoneVoyage)),
       h('div', { classe: 'pile' }, zoneConseil, zoneType, bouton,
         ancienne && h('button', { type: 'button', classe: 'bouton leger texte-danger', onclick: supprimer }, 'Supprimer'),
         h('p', { classe: 'petit grand-ecran' }, 'Astuce : la touche Entrée enregistre.'))),

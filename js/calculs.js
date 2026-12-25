@@ -248,7 +248,28 @@ export function dettesSuivies({ dettes = [], operations }) {
   }).filter(Boolean);
 }
 
+/* ---------- Voyages ---------- */
+export const voyageDu = (date, voyages = []) => voyages.find((v) => v.debut <= date && date <= v.fin) || null;
+const ecartJours = (de, a) => Math.round((versDate(a) - versDate(de)) / 864e5);
+
+export function totalVoyage(v, operations, aujourdhui) {
+  const liees = operations.filter((o) => o.voyageId === v.id && o.sens === 'depense').sort((a, b) => b.date.localeCompare(a.date));
+  const total = liees.reduce((t, o) => t + o.montant, 0);
+  const parCategorie = new Map();
+  for (const o of liees) parCategorie.set(o.categorieId, (parCategorie.get(o.categorieId) || 0) + o.montant);
+  const jours = ecartJours(v.debut, v.fin) + 1;
+  const avenir = Math.max(0, ecartJours(aujourdhui, v.debut));
+  const fini = aujourdhui > v.fin;
+  const reste = v.budget ? v.budget - total : null;
+  // Jours qui restent, aujourd'hui compris.
+  const restants = fini ? 0 : avenir ? jours : ecartJours(aujourdhui, v.fin) + 1;
+  return { operations: liees, total, jours, avenir, fini, jour: ecartJours(v.debut, aujourdhui) + 1, reste, parJour: reste !== null && reste >= 0 && restants ? Math.floor(reste / restants) : null,
+    pourcent: v.budget ? pourcentage(total, v.budget) : null, couleur: v.budget ? statut({ depense: total, prevu: v.budget, sens: 'limite', revenu: 1 }).couleur : null,
+    categories: [...parCategorie].map(([id, montant]) => ({ id, montant })).sort((a, b) => b.montant - a.montant) };
+}
+
 /* ---------- Report du reste ---------- */
+
 
 // Partage le reste entre les catégories qui en ont encore, en tenant compte des dépassements.
 export function partsReport(bilan, vers, montant, valides) {
@@ -357,6 +378,7 @@ export function agendaMois(mois, donnees) {
 
 /* ---------- Bilan par période ---------- */
 export function periode(type, date) {
+  if (type === 'tout') return { de: '0000-01-01', a: '9999-12-31' };
   if (type === 'jour') return { de: date, a: date };
   if (type === 'semaine') { const de = jourPlus(date, -((versDate(date).getDay() + 6) % 7)); return { de, a: jourPlus(de, 6) }; }
   if (type === 'mois') return { de: `${moisDe(date)}-01`, a: `${moisDe(date)}-${deux(joursDansMois(moisDe(date)))}` };
@@ -371,14 +393,17 @@ export function periodeVoisine(type, date, n) {
   return `${Number(date.slice(0, 4)) + n}-01-01`;
 }
 
-export function bilanPeriode(type, date, { operations, categories }) {
+export function operationsPeriode(type, date, operations) {
   const { de, a } = periode(type, date);
   const parMois = type === 'mois' || type === 'annee'; // un salaire « mois suivant » compte alors dans son mois
+  return operations.filter((o) => { const cle = parMois ? `${o.mois}-01` : o.date; return cle >= de && cle <= a; });
+}
+
+export function bilanPeriode(type, date, { operations, categories }) {
+  const { de, a } = periode(type, date);
   const groupes = new Map();
   let revenu = 0;
-  for (const o of operations) {
-    const cle = parMois ? `${o.mois}-01` : o.date;
-    if (cle < de || cle > a) continue;
+  for (const o of operationsPeriode(type, date, operations)) {
     if (o.sens === 'entree' && o.nature === 'revenu') { revenu += o.montant; continue; }
     if (o.nature === 'pret') continue;
     const m = o.sens === 'entree' ? -o.montant : o.montant;

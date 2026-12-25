@@ -4,7 +4,7 @@ import { hasard, cleDepuisSecret, chiffrer, dechiffrer, versBase64, depuisBase64
 
 const FORMAT = 'my-my-sauvegarde';
 const FORMATS = [FORMAT, 'mon-budget-sauvegarde']; // l'ancien nom reste lisible
-const TYPES = new Set(['reglages', 'memoire', 'categorie', 'operation', 'repartition', 'mouvement', 'report', 'fixe', 'objectif', 'dette']);
+const TYPES = new Set(['reglages', 'memoire', 'categorie', 'operation', 'repartition', 'mouvement', 'report', 'fixe', 'objectif', 'dette', 'voyage']);
 
 export async function creerSauvegarde(motDePasse, date) {
   const sel = hasard(16);

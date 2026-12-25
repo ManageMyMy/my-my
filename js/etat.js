@@ -4,7 +4,7 @@ import { CATEGORIES, CATEGORIE_DETTES, REPARTITION, DEVISES } from './defauts.js
 import { isoLocal, moisDe, repartitionDu, totalParts, partsReport, echeances } from './calculs.js';
 import { normaliser } from './proposition.js';
 
-export const etat = { reglages: null, categories: [], operations: [], repartitions: [], mouvements: [], reports: [], fixes: [], objectifs: [], dettes: [], memoire: null };
+export const etat = { reglages: null, categories: [], operations: [], repartitions: [], mouvements: [], reports: [], fixes: [], objectifs: [], dettes: [], voyages: [], memoire: null };
 
 export const uuid = () => crypto.randomUUID();
 export const aujourdhui = () => isoLocal();
@@ -16,7 +16,7 @@ function dater(fiche) {
   return { ...fiche, id: fiche.id || uuid(), auteur: fiche.auteur || etat.reglages.profilId, creeLe: fiche.creeLe || maintenant, modifieLe: maintenant };
 }
 
-const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports', fixe: 'fixes', objectif: 'objectifs', dette: 'dettes' };
+const RANGEMENT = { categorie: 'categories', operation: 'operations', repartition: 'repartitions', mouvement: 'mouvements', report: 'reports', fixe: 'fixes', objectif: 'objectifs', dette: 'dettes', voyage: 'voyages' };
 
 // La mémoire n'est modifiée qu'après une écriture réussie.
 async function sauver(...fiches) {
@@ -168,6 +168,13 @@ export async function supprimerDette(d) {
   await ecrire([], ids);
   etat.dettes = etat.dettes.filter((x) => x.id !== d.id);
   etat.operations = etat.operations.filter((o) => !ids.includes(o.id));
+}
+
+/* ---------- Voyages ---------- */
+export const enregistrerVoyage = (v) => sauver({ type: 'voyage', ...v });
+export async function supprimerVoyage(id) {
+  await ecrire([], [id]);
+  etat.voyages = etat.voyages.filter((v) => v.id !== id);
 }
 
 /* ---------- Répartition ---------- */
