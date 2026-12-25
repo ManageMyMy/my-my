@@ -2,6 +2,8 @@ import { etat, aujourdhui, categorie, categoriesActives, sousActives, existe, en
 import { bilanMois, jourPlus, moisDe, moisPlus, versEuros, voyageDu } from '../calculs.js';
 import { DEVISES } from '../defauts.js';
 import { image, lirePhoto, poids, reduirePhoto, voirPhoto } from '../photo.js';
+import { lecturePossible, lireImage } from '../lecture.js';
+import { lireTicket } from '../ticket.js';
 import { lireDictee, proposerCategorie, proposerEntree, ressembleAUneEntree } from '../proposition.js';
 import { h, champ, choix, euros, argent, nombre, nomMois, dateLongue, dire, essayer, confirmer, assurerTaux, lireMontant } from '../ui.js';
 import { fenetreCategorie, fenetreSous } from './categories.js';
@@ -42,7 +44,8 @@ export default function saisie({ params }) {
   const zoneConseil = h('div', { 'aria-live': 'polite' });
   const zoneType = h('section', { classe: 'carte' });
 
-  const zonePhoto = h('div', { 'aria-live': 'polite' });
+  const zonePhoto = h('div', { classe: 'pile', 'aria-live': 'polite' });
+  let original = null; // la photo entière, plus facile à lire que la version réduite
   const appareil = h('button', { type: 'button', classe: 'bouton leger carre', 'aria-label': 'Photo du reçu', title: 'Photo du reçu', onclick: () => fichier.click() }, '📷');
   const fichier = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
     const choisi = fichier.files[0];
@@ -50,7 +53,7 @@ export default function saisie({ params }) {
     if (!choisi || bouton.disabled) return;
     bouton.disabled = appareil.disabled = true; // rien n'est enregistré avant la fin de la réduction
     zonePhoto.replaceChildren(h('p', { classe: 'petit' }, 'Préparation de la photo…'));
-    try { f.photo = await reduirePhoto(choisi); } catch (e) { console.warn(e); dire(e.message); }
+    try { f.photo = await reduirePhoto(choisi); original = choisi; } catch (e) { console.warn(e); dire(e.message); }
     bouton.disabled = appareil.disabled = false;
     dessinerPhoto();
   } });
@@ -59,15 +62,51 @@ export default function saisie({ params }) {
     const rangee = f.photo === undefined ? ancienne?.photo : null;
     if (!f.photo && !rangee) { zonePhoto.replaceChildren(); return; }
     const vignette = h('button', { type: 'button', classe: 'vignette', 'aria-label': 'Voir la photo du reçu', disabled: true });
+    const zoneLecture = h('div', { classe: 'pile' });
     const montrer = (octets) => {
       if (!octets) { vignette.textContent = '?'; return; }
       vignette.append(image(octets, ''));
       vignette.disabled = false;
       vignette.onclick = () => voirPhoto(octets);
+      if (lecturePossible()) proposerLecture(zoneLecture, () => original || new Blob([octets], { type: 'image/jpeg' }));
     };
     if (rangee) essayer(() => lirePhoto(rangee.id)).then(montrer); else montrer(f.photo);
     zonePhoto.replaceChildren(h('div', { classe: 'rang serre' }, vignette, h('span', { classe: 'petit operation-texte' }, `Reçu joint · ${poids(rangee ? rangee.taille : f.photo.length)}`),
-      h('button', { type: 'button', classe: 'bouton mini', onclick: () => { f.photo = ancienne?.photo ? null : undefined; dessinerPhoto(); appareil.focus(); } }, 'Retirer')));
+      h('button', { type: 'button', classe: 'bouton mini', onclick: () => { f.photo = ancienne?.photo ? null : undefined; original = null; dessinerPhoto(); appareil.focus(); } }, 'Retirer')), zoneLecture);
+  }
+
+  // Le ticket lu est une proposition : la personne compare avec la photo, puis enregistre.
+  function proposerLecture(zone, source) {
+    const lire = h('button', { type: 'button', classe: 'bouton leger large', onclick: async () => {
+      zone.replaceChildren(h('p', { classe: 'petit', role: 'status' }, 'Lecture du ticket… La première fois, l’outil se charge (environ 5 Mo).'));
+      try {
+        const comprendre = (texte) => lireTicket(texte, aujourdhui());
+        const t = comprendre(await lireImage(source(), (texte) => comprendre(texte).total));
+        if (!t.total && !t.date && !t.magasin) throw new Error('Ticket illisible. Essaie une photo plus nette et bien éclairée.');
+        const signe = DEVISES[t.devise || f.devise].signe;
+        zone.replaceChildren(h('div', { classe: 'carte orange' }, h('p', {}, h('strong', {}, 'Lu sur le ticket, à vérifier')),
+          h('p', {}, [t.total ? `${nombre(t.total)}\u00a0${signe}` : 'Total introuvable', t.date && dateLongue(t.date), t.magasin].filter(Boolean).join(' · ')),
+          t.total && !t.sur && h('p', { classe: 'petit' }, 'Montant lu une seule fois : compare-le bien avec la photo.'),
+          h('button', { type: 'button', classe: 'bouton large', onclick: () => essayer(async () => {
+            if (t.devise && t.devise !== f.devise) {
+              if (!await assurerTaux(t.devise)) return;
+              f.devise = devise.value = t.devise;
+            }
+            f.deviseChoisie = true;
+            if (t.total) montant.value = nombre(t.total).replace(/[\s\u202f\u00a0]/g, '');
+            if (t.magasin && !libelle.value.trim()) libelle.value = t.magasin;
+            if (t.date) f.date = t.date;
+            erreur.textContent = '';
+            proposer(); dessiner(); dessinerEquivalent();
+            proposerLecture(zone, source);
+            montant.focus();
+          }) }, 'Remplir avec ces informations')));
+      } catch (e) {
+        console.warn(e);
+        zone.replaceChildren(h('p', { classe: 'erreur' }, e.message), lire);
+      }
+    } }, 'Lire le ticket');
+    zone.replaceChildren(lire);
   }
 
   // Une phrase dictée peut contenir le montant : il est proposé, jamais enregistré sans vérification.
@@ -204,6 +243,7 @@ export default function saisie({ params }) {
     if (ancienne) { location.replace(`#/operations/${op.mois}`); return; }
     f = vide();
     montant.value = ''; libelle.value = ''; devise.value = f.devise;
+    original = null;
     dessinerEquivalent(); dessiner(); dessinerPhoto(); montant.focus();
   }
 

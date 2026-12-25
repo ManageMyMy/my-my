@@ -1,0 +1,5 @@
+Lecture des tickets, sur l'appareil. Fichiers non modifiés, distribués par jsDelivr :
+- tesseract.esm.min.js et worker.min.js : tesseract.js 7.0.0, licence Apache 2.0, https://github.com/naptha/tesseract.js
+- tesseract-core-simd-lstm.wasm.js : tesseract.js-core 7.0.0, licence Apache 2.0, https://github.com/naptha/tesseract.js-core
+- fra.traineddata.gz : @tesseract.js-data/fra 1.0.0 (4.0.0_best_int), paquet sous licence MIT, https://github.com/naptha/tessdata
+Le texte de la licence Apache 2.0 est dans LICENCE-APACHE-2.0.txt.
