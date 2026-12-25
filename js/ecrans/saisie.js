@@ -3,7 +3,7 @@ import { bilanMois, jourPlus, moisDe, moisPlus, versEuros, voyageDu } from '../c
 import { DEVISES } from '../defauts.js';
 import { image, lirePhoto, poids, reduirePhoto, voirPhoto } from '../photo.js';
 import { lecturePossible, lireImage } from '../lecture.js';
-import { lireTicket } from '../ticket.js';
+import { lireTicket, magasinConnu } from '../ticket.js';
 import { lireDictee, proposerCategorie, proposerEntree, ressembleAUneEntree } from '../proposition.js';
 import { h, champ, choix, euros, argent, nombre, nomMois, dateLongue, dire, essayer, confirmer, assurerTaux, lireMontant } from '../ui.js';
 import { fenetreCategorie, fenetreSous } from './categories.js';
@@ -45,6 +45,7 @@ export default function saisie({ params }) {
   const zoneType = h('section', { classe: 'carte' });
 
   const zonePhoto = h('div', { classe: 'pile', 'aria-live': 'polite' });
+  let dernierLu = null; // libellé venu du ticket, remplaçable par une nouvelle lecture
   let original = null; // la photo entière, plus facile à lire que la version réduite
   const appareil = h('button', { type: 'button', classe: 'bouton leger carre', 'aria-label': 'Photo du reçu', title: 'Photo du reçu', onclick: () => fichier.click() }, '📷');
   const fichier = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
@@ -80,13 +81,22 @@ export default function saisie({ params }) {
     const lire = h('button', { type: 'button', classe: 'bouton leger large', onclick: async () => {
       zone.replaceChildren(h('p', { classe: 'petit', role: 'status' }, 'Lecture du ticket… La première fois, l’outil se charge (environ 5 Mo).'));
       try {
-        const comprendre = (texte) => lireTicket(texte, aujourdhui());
-        const t = comprendre(await lireImage(source(), (texte) => comprendre(texte).total));
-        if (!t.total && !t.date && !t.magasin) throw new Error('Ticket illisible. Essaie une photo plus nette et bien éclairée.');
+        const lu = await lireImage(source(), (texte) => lireTicket(texte, aujourdhui()).total, magasinConnu);
+        const t = lireTicket(lu.texte, aujourdhui(), lu.entete);
+        // Un ou deux articles vont dans le libellé ; au-delà, la personne choisit.
+        const retenus = new Set(t.articles.length <= 2 ? t.articles : []);
+        const titre = () => [t.magasin, [...retenus].join(', ')].filter(Boolean).join(' · ').slice(0, 80);
+        const apercu = h('p', { classe: 'petit' });
+        const montrerTitre = () => { apercu.textContent = titre() ? `Libellé : ${titre()}` : ''; };
+        montrerTitre();
+        const puce = (a) => { const b = h('button', { type: 'button', classe: 'puce', 'aria-pressed': String(retenus.has(a)), onclick: () => { if (!retenus.delete(a)) retenus.add(a); b.setAttribute('aria-pressed', String(retenus.has(a))); montrerTitre(); } }, a); return b; };
+        if (!t.total && !t.date && !t.magasin && !t.articles.length) throw new Error('Ticket illisible. Essaie une photo plus nette et bien éclairée.');
         const signe = DEVISES[t.devise || f.devise].signe;
         zone.replaceChildren(h('div', { classe: 'carte orange' }, h('p', {}, h('strong', {}, 'Lu sur le ticket, à vérifier')),
           h('p', {}, [t.total ? `${nombre(t.total)}\u00a0${signe}` : 'Total introuvable', t.date && dateLongue(t.date), t.magasin].filter(Boolean).join(' · ')),
           t.total && !t.sur && h('p', { classe: 'petit' }, 'Montant lu une seule fois : compare-le bien avec la photo.'),
+          t.articles.length > 0 && h('p', { classe: 'legende' }, 'Articles lus : touche ceux à mettre dans le libellé'),
+          t.articles.length > 0 && h('div', { classe: 'puces', role: 'group', 'aria-label': 'Articles lus' }, t.articles.map(puce)), apercu,
           h('button', { type: 'button', classe: 'bouton large', onclick: () => essayer(async () => {
             if (t.devise && t.devise !== f.devise) {
               if (!await assurerTaux(t.devise)) return;
@@ -94,10 +104,14 @@ export default function saisie({ params }) {
             }
             f.deviseChoisie = true;
             if (t.total) montant.value = nombre(t.total).replace(/[\s\u202f\u00a0]/g, '');
-            if (t.magasin && !libelle.value.trim()) libelle.value = t.magasin;
+            if (titre() && (!libelle.value.trim() || libelle.value === dernierLu)) libelle.value = dernierLu = titre();
             if (t.date) f.date = t.date;
             erreur.textContent = '';
-            proposer(); dessiner(); dessinerEquivalent();
+            proposer();
+            // Magasin inconnu : les articles peuvent suffire à trouver la catégorie.
+            const p = f.sens === 'depense' && !f.choisi && !f.categorieId && proposerCategorie(t.articles.join(' '), etat.memoire.mots, existe);
+            if (p) { f.categorieId = p.categorieId; f.sousDepense = p.sousCategorieId; }
+            dessiner(); dessinerEquivalent();
             proposerLecture(zone, source);
             montant.focus();
           }) }, 'Remplir avec ces informations')));

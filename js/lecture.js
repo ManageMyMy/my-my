@@ -30,20 +30,23 @@ async function demarrer() {
 }
 
 // Met le ticket à la bonne taille, en gris, et efface les ombres en comparant chaque point à son voisinage.
-async function preparer(fichier) {
+async function preparer(fichier, haut) {
   const url = URL.createObjectURL(fichier);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const e = Math.min(2, COTE / Math.max(img.naturalWidth, img.naturalHeight));
+    // Pour un logo : le haut seulement, en plus petit et sans effacer les ombres, qui creuserait les grosses lettres.
+    const e = haut ? Math.min(1, 900 / img.naturalWidth) : Math.min(2, COTE / Math.max(img.naturalWidth, img.naturalHeight));
     const toile = document.createElement('canvas');
     const l = toile.width = Math.round(img.naturalWidth * e);
-    const ht = toile.height = Math.round(img.naturalHeight * e);
+    const entier = Math.round(img.naturalHeight * e);
+    const ht = toile.height = haut ? Math.round(entier * 0.35) : entier;
     const c = toile.getContext('2d', { willReadFrequently: true });
     c.fillStyle = '#fff';
     c.fillRect(0, 0, l, ht);
-    c.drawImage(img, 0, 0, l, ht);
+    c.drawImage(img, 0, 0, l, entier);
+    if (haut) return toile;
     const image = c.getImageData(0, 0, l, ht);
     const p = image.data;
     const gris = new Uint8ClampedArray(l * ht);
@@ -75,20 +78,26 @@ async function preparer(fichier) {
 
 // Lit ligne par ligne, puis en colonnes si « assez » n'y trouve pas son compte.
 // Le moteur est arrêté après chaque lecture : il occupe beaucoup de mémoire pour un téléphone.
-export async function lireImage(fichier, assez) {
+// « connu » dit si le magasin est déjà reconnu ; sinon le haut du ticket est relu. Renvoie { texte, entete }.
+export async function lireImage(fichier, assez, connu = () => true) {
   const toile = await preparer(fichier);
   let w;
   let minuteur;
   try {
     const trop = new Promise((_, ko) => { minuteur = setTimeout(() => ko(new Error('La lecture prend trop de temps. Saisis le montant toi-même.')), 60000); });
     w = await Promise.race([demarrer(), trop]);
-    let premier = null;
+    let texte = null;
     for (const mode of ['6', '4']) {
       await w.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: '1' });
       const { data } = await Promise.race([w.recognize(toile), trop]);
-      if (assez(data.text)) return data.text;
-      premier ??= data.text;
+      if (assez(data.text)) { texte = data.text; break; }
+      texte ??= data.text;
     }
-    return premier;
+    if (connu(texte)) return { texte, entete: '' };
+    const logo = await preparer(fichier, true);
+    await w.setParameters({ tessedit_pageseg_mode: '11' });
+    const { data } = await Promise.race([w.recognize(logo), trop]);
+    logo.width = 0;
+    return { texte, entete: data.text };
   } finally { clearTimeout(minuteur); toile.width = 0; w?.terminate(); }
 }

@@ -14,7 +14,8 @@ function montants(ligne, cfa) {
   return [...sans.matchAll(motif)].map(([m]) => (cfa ? lireMontant(m.replace(/\D/g, '')) : lireMontant(m.replace(/\s/g, '').replace(/[.,](?=\d{2}$)/, ',')))).filter(Boolean);
 }
 
-export function lireTicket(texte, aujourdhui) {
+// entete : seconde lecture du haut du ticket, faite pour les logos.
+export function lireTicket(texte, aujourdhui, entete = '') {
   const lignes = String(texte || '').split('\n').map((l) => l.trim()).filter(Boolean);
   const tout = lignes.join('\n');
   const cfa = /\bF?\s?CFA\b|\bXOF\b/i.test(tout);
@@ -37,7 +38,7 @@ export function lireTicket(texte, aujourdhui) {
   const total = candidats[0]?.montant || null;
 
   // sur : le même montant a été lu au moins deux fois.
-  return { total, sur: !!total && fois(total) > 1, devise, date: lireDate(tout, aujourdhui), magasin: lireMagasin(lignes) };
+  return { total, sur: !!total && fois(total) > 1, devise, date: lireDate(tout, aujourdhui), magasin: lireMagasin(lignes, entete.split('\n').map((l) => l.trim()).filter(Boolean)), articles: lireArticles(lignes, cfa) };
 }
 
 function lireDate(tout, aujourdhui) {
@@ -59,15 +60,83 @@ function lireDate(tout, aujourdhui) {
   return trouvees.sort((a, b) => a[0] - b[0])[0]?.[1] || null;
 }
 
-function lireMagasin(lignes) {
+/* ---------- Magasin ---------- */
+const ENSEIGNES = ['Carrefour Market', 'Carrefour City', 'Carrefour Express', 'Carrefour Contact', 'Carrefour', 'Auchan', 'E.Leclerc', 'Leclerc', 'Intermarché', 'Super U', 'Hyper U', 'U Express', 'Système U', 'Lidl', 'Aldi', 'Monoprix', 'Franprix',
+  'Casino', 'Géant Casino', 'Spar', 'Vival', 'Cora', 'Match', 'Netto', 'Grand Frais', 'Picard', 'Biocoop', 'Naturalia', 'Costco', 'Primark', 'Zara', 'H&M', 'Kiabi', 'Decathlon', 'Intersport', 'Celio', 'Jules', 'Gémo', 'La Halle',
+  'Ikea', 'Conforama', 'But', 'Leroy Merlin', 'Castorama', 'Brico Dépôt', 'Bricomarché', 'Action', 'Gifi', 'Stokomani', 'Fnac', 'Darty', 'Boulanger', 'Cultura', 'Sephora', 'Nocibé', 'Marionnaud', 'Yves Rocher',
+  'McDonald’s', 'Burger King', 'KFC', 'Quick', 'Subway', 'Starbucks', 'Paul', 'Brioche Dorée', 'Marie Blachère', 'Relay', 'Total Energies', 'Shell', 'Esso', 'Avia', 'La Poste', 'Tati', 'Prosuma', 'Sococé', 'Cap Sud', 'Dia'];
+const coller = (t) => normaliser(t).replace(/ /g, '');
+const CONNUES = ENSEIGNES.map((nom) => ({ nom, cle: coller(nom), n: normaliser(nom).split(' ').length })).sort((a, b) => b.cle.length - a.cle.length);
+
+function ecart(a, b) {
+  let avant = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const ici = [i];
+    for (let j = 1; j <= b.length; j += 1) ici[j] = Math.min(avant[j] + 1, ici[j - 1] + 1, avant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    avant = ici;
+  }
+  return avant[b.length];
+}
+
+// Reconnaît une enseigne même avec une ou deux lettres mal lues, si son nom est assez long.
+const ADRESSE = / (rue|avenue|av|bd|boulevard|place|route|cedex|quartier) /;
+export function enseigne(toutes, taille = 0) {
+  const lignes = toutes.filter((l) => !ADRESSE.test(mots(l)));
+  for (const { nom, cle, n } of CONNUES) {
+    if (cle.length < taille) continue;
+    const permis = cle.length < 6 ? 0 : cle.length < 10 ? 1 : 2;
+    for (const l of lignes) {
+      const m = mots(l).trim().split(' ');
+      for (let i = 0; i < m.length; i += 1) for (const k of [n, n + 1, 1]) {
+        const vu = m.slice(i, i + k).join('');
+        if (Math.abs(vu.length - cle.length) <= permis && ecart(vu, cle) <= permis
+          // Un nom court (« But », « Paul ») doit occuper presque toute la ligne.
+          && (cle.length > 5 || m.join('').length <= cle.length + 4)) return nom;
+      }
+    }
+  }
+  return null;
+}
+
+const belle = (t) => t.slice(0, 40).trim().toLowerCase().replace(/(^|[ '’.-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+const HAUT = 8;
+export const magasinConnu = (texte) => !!enseigne(texte.split('\n').filter((l) => l.trim()).slice(0, HAUT));
+
+function lireMagasin(lignes, entete) {
+  const connue = enseigne([...lignes.slice(0, HAUT), ...entete]);
+  if (connue) return connue;
+  // Le site Internet, souvent imprimé en bas, donne aussi le nom.
+  const site = /(?:www[. ]{1,2}|@)([a-z0-9-]{3,30})\s?[.,]\s?(?:fr|com|net|org|sn|ci|eu)\b/i.exec(lignes.join('\n'))?.[1];
+  if (site && !/^(gmail|orange|wanadoo|yahoo|hotmail|outlook|free)$/i.test(site)) return enseigne([site.replace(/-/g, ' ')]) || belle(site.replace(/-/g, ' '));
+  return enseigne(lignes.filter((l) => !montants(l).length), 8) || premierNom(lignes) || premierNom(entete);
+}
+
+/* ---------- Articles ---------- */
+const PAS_ARTICLE = / (total|net a payer|a payer|sous total|tva|remise|cb|carte|especes?|rendu|siret|tel|prix|volume|quantite|qte|pompe|date|caisse|ticket|euro|eur|montant|client|articles?|reduction|avantage|fidelite) /;
+function lireArticles(lignes, cfa) {
+  const fin = lignes.findIndex((l) => RANGS[0].test(mots(l)) || (RANGS[1].test(mots(l)) && montants(l, cfa).length));
+  const articles = [];
+  for (const l of lignes.slice(0, fin < 0 ? undefined : fin)) {
+    if (PAS_ARTICLE.test(mots(l)) || /\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\b\d{5}\b/.test(l)) continue;
+    // « 2 x Croissant   2,60 € A » : le nom est avant le dernier prix.
+    const m = (cfa ? /^(.*?\p{L}.*?)\s+(\d{1,3}(?:[ .]\d{3})+|\d{3,6})(?:\s*(?:F|CFA|FCFA|XOF))*[^\p{L}\d]*$/iu : /^(.*?\p{L}.*?)\s+(\d{1,4}\s?[.,]\s?\d{2})(?!\d)\s*(?:€|EUR)?\s*(?:[A-Z\d]{1,2})?[^\p{L}\d]*$/iu).exec(l);
+    if (!m) continue;
+    const nom = m[1].replace(/[^\p{L}\p{N}%.,'’&/ -]/gu, ' ').replace(/\s+\d+[.,]\d{2}(?!\d).*$/, '').replace(/^[^\p{L}\p{N}]+/u, '').replace(/^(?:\p{L}\s+)?(?:\d{6,}\s+)?(?:\d{1,2}\s*[xX*]?\s+(?=\p{L}{3}))?/u, '').replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}%]+$/gu, '');
+    if ((nom.match(/\p{L}/gu) || []).length < 3 || !/\p{L}{3}/u.test(nom)) continue;
+    const court = nom.slice(0, 32).trim().toLowerCase();
+    articles.push(court[0].toUpperCase() + court.slice(1));
+  }
+  return [...new Set(articles)].slice(0, 30);
+}
+
+function premierNom(lignes) {
   for (const l of lignes.slice(0, 6)) {
     const propre = l.replace(/[^\p{L}\p{N}&'’ .-]/gu, ' ').replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
       .replace(/^(?:[\p{L}\p{N}] )+|(?: [\p{L}\p{N}])+$/gu, ''); // bords du papier pris pour des lettres
     const lettres = (propre.match(/\p{L}/gu) || []).length;
     if (lettres < 3 || lettres / propre.length < 0.6 || !/\p{L}{3}/u.test(propre)) continue;
     if (/ (rue|avenue|av|bd|boulevard|place|route|cedex|tel|telephone|siret|bienvenue|merci|ticket|facture|recu|caisse|date|www|http|client|duplicata) /.test(mots(l)) || /\d{5}/.test(l)) continue;
-    const court = propre.slice(0, 40).trim().toLowerCase();
-    return court.replace(/(^|[ '’.-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+    return belle(propre);
   }
   return null;
 }
