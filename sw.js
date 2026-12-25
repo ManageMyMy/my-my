@@ -1,6 +1,6 @@
 // Garde une copie de l'application pour qu'elle s'ouvre sans connexion.
 // À chaque mise en ligne, changer VERSION : les appareils reçoivent alors la mise à jour.
-const VERSION = 'budget-7';
+const VERSION = 'budget-8';
 // L'outil de lecture des tickets (5 Mo) n'est gardé qu'après sa première utilisation. Changer ce nom si ses fichiers changent.
 const LECTURE = 'lecture-1';
 const FICHIERS = [

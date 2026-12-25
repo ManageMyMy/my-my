@@ -58,7 +58,7 @@ export const MOTS = new Map([
   ...groupe(['essentiel', 'ess-impactx'], 'impact'),
   ...groupe(['essentiel', 'ess-claude'], 'claude'),
   ...groupe(['essentiel', null], 'pharmacie medicament medecin docteur assurance'),
-  ...groupe(['plaisir', 'pla-sorties'], 'restaurant resto cafe bar cinema sortie concert mcdo pizza kebab'),
+  ...groupe(['plaisir', 'pla-sorties'], 'restaurant resto cafe bar cinema cine ugc pathe gaumont sortie concert mcdo pizza kebab'),
   ...groupe(['plaisir', 'pla-loisirs'], 'jeu loisir sport chaussure vetement spotify musique'),
   ...groupe(['plaisir', 'pla-vacances'], 'vacance hotel voyage avion billet airbnb'),
   ...groupe(['plaisir', 'pla-offrandes'], 'offrande'),
